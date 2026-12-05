@@ -35,3 +35,6 @@ local_config.json
 # Operating system
 Thumbs.db
 .DS_Store
+
+# Local Heatmi dictionaries
+/data/
