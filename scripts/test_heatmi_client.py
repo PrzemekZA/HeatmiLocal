@@ -1,4 +1,4 @@
-"""Interactive read-only Heatmi client test."""
+"""Interactive Heatmi client read and control test."""
 
 import asyncio
 import getpass
@@ -66,6 +66,10 @@ class HeatmiClientTest:
 
         return (await asyncio.to_thread(input, prompt)).strip()
 
+    # ------------------------------------------------------------------
+    # State monitoring
+    # ------------------------------------------------------------------
+
     def changed(self, sections: frozenset[str]) -> None:
         """Handle runtime state notifications."""
 
@@ -92,24 +96,14 @@ class HeatmiClientTest:
 
                     print(f"Synchronization time: {elapsed:.2f} s")
 
-                print(
-                    f"Parameter groups: "
-                    f"{self.state.available_parameter_group_count}"
-                )
-
-                print(
-                    f"Parameters: "
-                    f"{self.state.available_parameter_count}"
-                )
+                print(f"Parameter groups: {self.state.available_parameter_group_count}")
+                print(f"Parameters: {self.state.available_parameter_count}")
 
             elif status.value in ("disconnected", "reconnecting"):
 
                 if self.state.last_connection_error:
 
-                    print(
-                        f"Connection error: "
-                        f"{self.state.last_connection_error}"
-                    )
+                    print(f"Connection error: {self.state.last_connection_error}")
 
         if status.value == "synchronizing":
 
@@ -133,10 +127,7 @@ class HeatmiClientTest:
 
             timestamp = time.strftime("%H:%M:%S")
 
-            print(
-                f"[{timestamp}] Updated: {', '.join(sorted(sections))}",
-                flush=True,
-            )
+            print(f"[{timestamp}] Updated: {', '.join(sorted(sections))}", flush=True)
 
     async def wait_until_ready(self, timeout: float = 300.0) -> None:
 
@@ -146,6 +137,10 @@ class HeatmiClientTest:
 
                 await asyncio.sleep(0.25)
 
+    # ------------------------------------------------------------------
+    # Main menu
+    # ------------------------------------------------------------------
+
     def show_menu(self) -> None:
 
         self.separator()
@@ -154,17 +149,11 @@ class HeatmiClientTest:
 
         self.separator()
 
-        print(
-            f"Connection: "
-            f"{self.state.connection_status.value.upper()}"
-        )
+        print(f"Connection: {self.state.connection_status.value.upper()}")
 
         total_groups = len(self.state.get_parameter_groups_info())
 
-        print(
-            f"Groups: "
-            f"{self.state.available_parameter_group_count}/{total_groups}"
-        )
+        print(f"Groups: {self.state.available_parameter_group_count}/{total_groups}")
 
         print(
             f"Parameters: "
@@ -172,10 +161,9 @@ class HeatmiClientTest:
             f"{self.state.parameter_count}"
         )
 
-        print(
-            f"Live monitoring: "
-            f"{'ON' if self.live_monitoring else 'OFF'}"
-        )
+        print(f"Live monitoring: {'ON' if self.live_monitoring else 'OFF'}")
+        print(f"Scheduler: {'ON' if self.scheduler.is_running else 'OFF'}")
+        print(f"Scheduler monitoring: {'ON' if self.scheduler_monitor is not None else 'OFF'}")
 
         self.separator()
 
@@ -196,12 +184,24 @@ class HeatmiClientTest:
         print("15. Change scheduler intervals")
         print("16. Start/stop scheduler")
         print("17. Enable/disable live scheduler monitoring")
-        print(f"Scheduler: {'ON' if self.scheduler.is_running else 'OFF'}")
-        print(f"Scheduler monitoring: {'ON' if self.scheduler_monitor is not None else 'OFF'}")
-        print()
+
+        self.separator()
+
+        print("DHW CONTROL")
+        print("18. Enable DHW")
+        print("19. Disable DHW")
+        print("20. Set DHW target temperature")
+        print("21. Set DHW enabled state and temperature")
+
+        self.separator()
+
         print(" 0. Exit")
 
         self.separator()
+
+    # ------------------------------------------------------------------
+    # Heating zones
+    # ------------------------------------------------------------------
 
     def show_zone(self, zone_number: int) -> None:
 
@@ -234,25 +234,10 @@ class HeatmiClientTest:
         print(f"Heating active: {zone.heating_active}")
         print(f"Emitter type: {emitter_name}")
 
-        print(
-            f"Target temperature: "
-            f"{self.format_value(zone.target_temperature)} °C"
-        )
-
-        print(
-            f"Measured temperature: "
-            f"{self.format_value(zone.measured_temperature)} °C"
-        )
-
-        print(
-            f"Additional temperature 1: "
-            f"{self.format_value(zone.additional_temperature_1)} °C"
-        )
-
-        print(
-            f"Additional temperature 2: "
-            f"{self.format_value(zone.additional_temperature_2)} °C"
-        )
+        print(f"Target temperature: {self.format_value(zone.target_temperature)} °C")
+        print(f"Measured temperature: {self.format_value(zone.measured_temperature)} °C")
+        print(f"Additional temperature 1: {self.format_value(zone.additional_temperature_1)} °C")
+        print(f"Additional temperature 2: {self.format_value(zone.additional_temperature_2)} °C")
 
         curve = self.state.get_heating_curve(zone_number)
 
@@ -262,11 +247,13 @@ class HeatmiClientTest:
 
         print(f"Allowed heating curves: {allowed}")
 
-        compatible = self.state.is_current_heating_curve_compatible(
-            zone_number
-        )
+        compatible = self.state.is_current_heating_curve_compatible(zone_number)
 
         print(f"Current curve compatible: {compatible}")
+
+    # ------------------------------------------------------------------
+    # DHW state
+    # ------------------------------------------------------------------
 
     def show_dhw(self) -> None:
 
@@ -288,25 +275,10 @@ class HeatmiClientTest:
         print(f"Enabled: {dhw.enabled}")
         print(f"Heating active: {dhw.heating_active}")
 
-        print(
-            f"Target temperature: "
-            f"{self.format_value(dhw.target_temperature)} °C"
-        )
-
-        print(
-            f"Current temperature: "
-            f"{self.format_value(dhw.current_temperature)} °C"
-        )
-
-        print(
-            f"Minimum temperature: "
-            f"{self.format_value(dhw.min_temperature)} °C"
-        )
-
-        print(
-            f"Maximum temperature: "
-            f"{self.format_value(dhw.max_temperature)} °C"
-        )
+        print(f"Target temperature: {self.format_value(dhw.target_temperature)} °C")
+        print(f"Current temperature: {self.format_value(dhw.current_temperature)} °C")
+        print(f"Minimum temperature: {self.format_value(dhw.min_temperature)} °C")
+        print(f"Maximum temperature: {self.format_value(dhw.max_temperature)} °C")
 
     def show_basic_state(self) -> None:
 
@@ -315,6 +287,247 @@ class HeatmiClientTest:
         self.show_dhw()
 
         self.separator()
+
+    # ------------------------------------------------------------------
+    # DHW control
+    # ------------------------------------------------------------------
+
+    def check_dhw_control_available(self) -> bool:
+        """Check whether DHW control is currently available."""
+
+        if not self.state.is_ready:
+
+            print("Client is not ready.")
+            return False
+
+        if not self.state.dhw.available:
+
+            print("DHW state is not available.")
+            return False
+
+        if self.state.dhw.data is None:
+
+            print("No DHW data available.")
+            return False
+
+        return True
+
+    async def confirm_dhw_control(self) -> bool:
+        """Ask the user to confirm a DHW control operation."""
+
+        answer = await self.read_input("Confirm DHW change (y/N): ")
+
+        if answer.lower() != "y":
+
+            print("Operation cancelled.")
+            return False
+
+        return True
+
+    async def read_dhw_temperature(self) -> int | None:
+        """Read and validate a requested DHW temperature."""
+
+        if not self.check_dhw_control_available():
+            return None
+
+        dhw = self.state.dhw.data
+
+        minimum = dhw.min_temperature
+        maximum = dhw.max_temperature
+
+        if minimum is None or maximum is None or not 0 <= minimum <= maximum <= 0xFFFF:
+
+            print("Invalid DHW temperature limits.")
+            return None
+
+        value = await self.read_input(
+            f"Target temperature [{minimum}-{maximum} °C] "
+            f"(Enter = cancel): "
+        )
+
+        if not value:
+            return None
+
+        try:
+
+            temperature = int(value)
+
+        except ValueError:
+
+            print("Invalid temperature.")
+            return None
+
+        if not minimum <= temperature <= maximum:
+
+            print(f"Temperature must be between {minimum} and {maximum} °C.")
+
+            return None
+
+        return temperature
+
+    async def execute_dhw_control(
+        self,
+        enabled: bool | None = None,
+        temperature: int | None = None,
+    ) -> None:
+        """Execute and display a DHW control operation."""
+
+        if not self.check_dhw_control_available():
+            return
+
+        if enabled is None and temperature is None:
+
+            print("No changes requested.")
+            return
+
+        session_id = self.state.session_id
+
+        self.separator()
+
+        print("REQUESTED DHW CHANGE")
+
+        if enabled is not None:
+
+            print(f"Enabled: {enabled}")
+
+        else:
+
+            print("Enabled: unchanged")
+
+        if temperature is not None:
+
+            print(f"Target temperature: {temperature} °C")
+
+        else:
+
+            print("Target temperature: unchanged")
+
+        self.separator()
+
+        if not await self.confirm_dhw_control():
+            return
+
+        if not self.check_dhw_control_available():
+            return
+
+        if self.state.session_id != session_id:
+
+            print("Connection session changed. Operation cancelled.")
+            return
+
+        print("\nSending DHW command if required...")
+        print("Waiting for confirmation from the heat pump...")
+
+        started = time.monotonic()
+
+        try:
+
+            if enabled is not None and temperature is not None:
+
+                await self.client.set_dhw(enabled, temperature)
+
+            elif enabled is not None:
+
+                await self.client.set_dhw_enabled(enabled)
+
+            elif temperature is not None:
+
+                await self.client.set_dhw_temperature(temperature)
+
+        except Exception:
+
+            elapsed = time.monotonic() - started
+
+            print("\nDHW control failed.")
+            print(f"Operation time: {elapsed:.3f} s")
+
+            self.show_dhw()
+
+            raise
+
+        elapsed = time.monotonic() - started
+
+        print("\nDHW operation completed successfully.")
+
+        self.show_dhw()
+
+        print(f"Operation time: {elapsed:.3f} s")
+
+        self.separator()
+
+    async def enable_dhw(self) -> None:
+        """Enable domestic hot water."""
+
+        if not self.check_dhw_control_available():
+            return
+
+        self.show_dhw()
+
+        await self.execute_dhw_control(enabled=True)
+
+    async def disable_dhw(self) -> None:
+        """Disable domestic hot water."""
+
+        if not self.check_dhw_control_available():
+            return
+
+        self.show_dhw()
+
+        await self.execute_dhw_control(enabled=False)
+
+    async def set_dhw_temperature(self) -> None:
+        """Change DHW target temperature."""
+
+        if not self.check_dhw_control_available():
+            return
+
+        self.show_dhw()
+
+        temperature = await self.read_dhw_temperature()
+
+        if temperature is None:
+
+            print("Operation cancelled.")
+            return
+
+        await self.execute_dhw_control(temperature=temperature)
+
+    async def set_dhw(self) -> None:
+        """Change DHW enabled state and temperature together."""
+
+        if not self.check_dhw_control_available():
+            return
+
+        self.show_dhw()
+
+        value = await self.read_input(
+            "DHW enabled (1 = enabled, 0 = disabled, Enter = cancel): "
+        )
+
+        if not value:
+
+            print("Operation cancelled.")
+            return
+
+        if value not in ("0", "1"):
+
+            print("Invalid enabled state.")
+            return
+
+        enabled = value == "1"
+
+        temperature = await self.read_dhw_temperature()
+
+        if temperature is None:
+
+            print("Operation cancelled.")
+            return
+
+        await self.execute_dhw_control(enabled, temperature)
+
+    # ------------------------------------------------------------------
+    # System status
+    # ------------------------------------------------------------------
 
     def show_system_status(self) -> None:
 
@@ -351,6 +564,10 @@ class HeatmiClientTest:
 
         self.separator()
 
+    # ------------------------------------------------------------------
+    # Module status
+    # ------------------------------------------------------------------
+
     def show_module_status(self) -> None:
 
         section = self.state.module_status
@@ -385,6 +602,10 @@ class HeatmiClientTest:
             )
 
         self.separator()
+
+    # ------------------------------------------------------------------
+    # Configuration parameters
+    # ------------------------------------------------------------------
 
     def show_parameter_groups(self) -> None:
 
@@ -474,9 +695,7 @@ class HeatmiClientTest:
 
         self.show_parameter_groups()
 
-        value = await self.read_input(
-            "Enter group number (0 = cancel): "
-        )
+        value = await self.read_input("Enter group number (0 = cancel): ")
 
         try:
 
@@ -503,6 +722,10 @@ class HeatmiClientTest:
             return None
 
         return group_index
+
+    # ------------------------------------------------------------------
+    # Manual refresh
+    # ------------------------------------------------------------------
 
     async def read_system_status(self) -> None:
 
@@ -559,6 +782,10 @@ class HeatmiClientTest:
 
             self.show_parameter_group(group_index)
 
+    # ------------------------------------------------------------------
+    # Queue diagnostics
+    # ------------------------------------------------------------------
+
     def show_queue_statistics(self) -> None:
 
         queue = self.client.queue
@@ -590,10 +817,7 @@ class HeatmiClientTest:
 
         if active is not None:
 
-            print(
-                f"Active: {active.name} "
-                f"(priority {int(active.priority)})"
-            )
+            print(f"Active: {active.name} (priority {int(active.priority)})")
 
         else:
 
@@ -603,12 +827,13 @@ class HeatmiClientTest:
 
         for request in queue.pending_requests:
 
-            print(
-                f"  {request.name} "
-                f"(priority {int(request.priority)})"
-            )
+            print(f"  {request.name} (priority {int(request.priority)})")
 
         self.separator()
+
+    # ------------------------------------------------------------------
+    # Connection diagnostics
+    # ------------------------------------------------------------------
 
     def show_connection_information(self) -> None:
 
@@ -623,28 +848,17 @@ class HeatmiClientTest:
         print(f"Connected: {self.state.is_connected}")
         print(f"Ready: {self.state.is_ready}")
         print(f"TCP connected: {self.client.device.is_connected}")
+        print(f"Communication running: {self.client.device.is_communication_running}")
 
-        print(
-            f"Communication running: "
-            f"{self.client.device.is_communication_running}"
-        )
-
-        print(
-            f"Connected at: "
-            f"{self.format_time(self.state.connected_at)}"
-        )
-
-        print(
-            f"Disconnected at: "
-            f"{self.format_time(self.state.disconnected_at)}"
-        )
-
-        print(
-            f"Last error: "
-            f"{self.state.last_connection_error or '-'}"
-        )
+        print(f"Connected at: {self.format_time(self.state.connected_at)}")
+        print(f"Disconnected at: {self.format_time(self.state.disconnected_at)}")
+        print(f"Last error: {self.state.last_connection_error or '-'}")
 
         self.separator()
+
+    # ------------------------------------------------------------------
+    # Dictionary diagnostics
+    # ------------------------------------------------------------------
 
     def show_dictionary_information(self) -> None:
 
@@ -668,27 +882,13 @@ class HeatmiClientTest:
         print(f"Firmware: {dictionary.firmware_version or '-'}")
         print(f"Language: {dictionary.language or '-'}")
 
-        print(
-            f"Created: "
-            f"{self.format_time(dictionary.created_at)}"
-        )
-
-        print(
-            f"Updated: "
-            f"{self.format_time(dictionary.updated_at)}"
-        )
+        print(f"Created: {self.format_time(dictionary.created_at)}")
+        print(f"Updated: {self.format_time(dictionary.updated_at)}")
 
         configuration = dictionary.configuration
 
-        print(
-            f"Configuration groups: "
-            f"{len(configuration.configuration.groups)}"
-        )
-
-        print(
-            f"Cached parameter groups: "
-            f"{len(configuration.parameter_groups)}"
-        )
+        print(f"Configuration groups: {len(configuration.configuration.groups)}")
+        print(f"Cached parameter groups: {len(configuration.parameter_groups)}")
 
         print(
             f"Cached parameter definitions: "
@@ -712,18 +912,24 @@ class HeatmiClientTest:
 
         self.separator()
 
+    # ------------------------------------------------------------------
+    # Live state monitoring
+    # ------------------------------------------------------------------
+
     def toggle_live_monitoring(self) -> None:
 
         self.live_monitoring = not self.live_monitoring
 
-        print(
-            f"\nLive monitoring: "
-            f"{'ON' if self.live_monitoring else 'OFF'}"
-        )
+        print(f"\nLive monitoring: {'ON' if self.live_monitoring else 'OFF'}")
+
+    # ------------------------------------------------------------------
+    # Scheduler diagnostics
+    # ------------------------------------------------------------------
 
     def show_scheduler_information(self) -> None:
 
         self.separator()
+
         print("SCHEDULER INFORMATION")
         print(f"Running: {self.scheduler.is_running}")
         print(f"Client ready: {self.state.is_ready}")
@@ -731,19 +937,30 @@ class HeatmiClientTest:
         for info in self.scheduler.get_all_refresh_info():
 
             if not self.scheduler.is_running:
+
                 status = "STOPPED"
+
             elif not info.enabled:
+
                 status = "DISABLED"
+
             elif not self.state.is_ready:
+
                 status = "PAUSED"
+
             elif info.in_progress:
+
                 status = "QUEUED / RUNNING"
+
             elif info.seconds_until_refresh is not None:
+
                 status = f"{info.seconds_until_refresh:.1f} s"
+
             else:
+
                 status = "WAITING"
 
-            print(f"\\n{info.section}: {status}")
+            print(f"\n{info.section}: {status}")
             print(f"  Interval: {info.interval:g} s")
             print(f"  Last attempt: {self.format_time(info.last_attempt)}")
             print(f"  Last success: {self.format_time(info.last_success)}")
@@ -763,29 +980,40 @@ class HeatmiClientTest:
         ):
 
             value = await self.read_input(
-                f"{name} interval [{current:g} s] (0 = disabled, Enter = keep): "
+                f"{name} interval [{current:g} s] "
+                f"(0 = disabled, Enter = keep): "
             )
 
             try:
+
                 values.append(float(value) if value else current)
+
             except ValueError:
+
                 print("Invalid interval. Configuration unchanged.")
                 return
 
         try:
+
             config = HeatmiSchedulerConfig(*values)
+
         except ValueError as error:
+
             print(f"Configuration unchanged: {error}")
             return
 
         self.scheduler.update_config(config)
+
         self.show_scheduler_information()
 
     async def toggle_scheduler(self) -> None:
 
         if self.scheduler.is_running:
+
             await self.scheduler.stop()
+
         else:
+
             await self.scheduler.start()
 
         self.show_scheduler_information()
@@ -793,24 +1021,38 @@ class HeatmiClientTest:
     async def monitor_scheduler(self) -> None:
 
         while True:
+
             self.show_scheduler_information()
+
             await asyncio.sleep(5)
 
     async def stop_scheduler_monitor(self) -> None:
 
         if self.scheduler_monitor is not None:
+
             self.scheduler_monitor.cancel()
+
             await asyncio.gather(self.scheduler_monitor, return_exceptions=True)
+
             self.scheduler_monitor = None
 
     async def toggle_scheduler_monitor(self) -> None:
 
         if self.scheduler_monitor is None:
+
             self.scheduler_monitor = asyncio.create_task(self.monitor_scheduler())
+
             print("Scheduler monitoring enabled (every 5 seconds).")
+
         else:
+
             await self.stop_scheduler_monitor()
+
             print("Scheduler monitoring disabled.")
+
+    # ------------------------------------------------------------------
+    # Client restart test
+    # ------------------------------------------------------------------
 
     async def test_client_restart(self) -> None:
 
@@ -827,15 +1069,8 @@ class HeatmiClientTest:
 
         print(f"TCP connected: {self.client.device.is_connected}")
 
-        print(
-            f"Available groups after stop: "
-            f"{self.state.available_parameter_group_count}"
-        )
-
-        print(
-            f"Cached parameters after stop: "
-            f"{self.state.parameter_count}"
-        )
+        print(f"Available groups after stop: {self.state.available_parameter_group_count}")
+        print(f"Cached parameters after stop: {self.state.parameter_count}")
 
         await asyncio.sleep(2)
 
@@ -855,15 +1090,8 @@ class HeatmiClientTest:
         print(f"Current session: {self.state.session_id}")
         print(f"Restart time: {elapsed:.3f} s")
 
-        print(
-            f"Available groups: "
-            f"{self.state.available_parameter_group_count}"
-        )
-
-        print(
-            f"Available parameters: "
-            f"{self.state.available_parameter_count}"
-        )
+        print(f"Available groups: {self.state.available_parameter_group_count}")
+        print(f"Available parameters: {self.state.available_parameter_count}")
 
         if self.state.session_id > previous_session:
 
@@ -874,6 +1102,10 @@ class HeatmiClientTest:
             print("New session test: FAILED")
 
         self.separator()
+
+    # ------------------------------------------------------------------
+    # Main application loop
+    # ------------------------------------------------------------------
 
     async def run(self) -> None:
 
@@ -978,22 +1210,33 @@ class HeatmiClientTest:
 
                         await self.toggle_scheduler_monitor()
 
+                    elif option == "18":
+
+                        await self.enable_dhw()
+
+                    elif option == "19":
+
+                        await self.disable_dhw()
+
+                    elif option == "20":
+
+                        await self.set_dhw_temperature()
+
+                    elif option == "21":
+
+                        await self.set_dhw()
+
                     else:
 
                         print("Invalid option.")
 
                 except Exception as error:
 
-                    print(
-                        f"\nOperation failed: "
-                        f"{type(error).__name__}: {error}"
-                    )
+                    print(f"\nOperation failed: {type(error).__name__}: {error}")
 
                 if not self.live_monitoring and self.scheduler_monitor is None:
 
-                    await self.read_input(
-                        "\nPress Enter to continue..."
-                    )
+                    await self.read_input("\nPress Enter to continue...")
 
         finally:
 
@@ -1004,20 +1247,26 @@ class HeatmiClientTest:
             print("\nStopping Heatmi client...")
 
             try:
+
                 await self.stop_scheduler_monitor()
                 await self.scheduler.stop()
+
             finally:
+
                 await self.client.stop()
 
             print("Client stopped.")
             print("TCP connection closed.")
 
 
+# ----------------------------------------------------------------------
+# Application entry point
+# ----------------------------------------------------------------------
+
+
 async def main() -> None:
 
-    ip = input(
-        "Pump IP [192.168.50.202]: "
-    ).strip() or "192.168.50.202"
+    ip = input("Pump IP [192.168.50.202]: ").strip() or "192.168.50.202"
 
     device_id = input("Device ID: ").strip()
 
@@ -1035,9 +1284,7 @@ async def main() -> None:
         folder / "overrides.json", device_id
     )
 
-    client = HeatmiClient(
-        device, dictionary_storage, overrides_storage
-    )
+    client = HeatmiClient(device, dictionary_storage, overrides_storage)
 
     console = HeatmiClientTest(client)
 
