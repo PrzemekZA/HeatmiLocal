@@ -3,7 +3,7 @@
 
 import asyncio
 import struct
-import zlib
+from .crypto import TuyaCrypto
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -43,7 +43,7 @@ class TuyaPacket33:
 
         packet = header + payload
 
-        crc = zlib.crc32(packet) & 0xFFFFFFFF
+        crc = TuyaCrypto.crc32(packet)
 
         footer = struct.pack(">II", crc, cls.SUFFIX)
 
@@ -75,7 +75,7 @@ class TuyaPacket33:
         if suffix != cls.SUFFIX:
             raise TuyaPacketError(f"Invalid suffix: {suffix:08X}")
 
-        calculated_crc = zlib.crc32(packet[:crc_offset]) & 0xFFFFFFFF
+        calculated_crc = TuyaCrypto.crc32(packet, 0, crc_offset)
 
         if received_crc != calculated_crc:
             raise TuyaPacketError(
