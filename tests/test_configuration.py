@@ -1483,3 +1483,40 @@ def test_invalid_pages_are_ignored():
     assert Decoder.decode_group_names(pages) == []
     assert Decoder.decode_enum_dictionary(pages) == {}
     assert Decoder.decode_parameter_names(pages, 0) == []
+
+
+@pytest.mark.parametrize(
+    ("flags", "visible"),
+    [
+        (0x0000, True),
+        (0x0004, True),
+        (0x000C, True),
+        (0x0012, True),
+        (0x0008, True),
+        (0x1000, False),
+        (0x1012, False),
+        (0xFFFF, False),
+    ],
+)
+def test_parameter_group_visibility(flags, visible):
+    group = HeatPumpParameterGroup(0, 0x018C, "Group", flags)
+    assert group.is_visible is visible
+
+
+def test_decoded_group_visibility():
+    groups = [
+        HeatPumpParameterGroup(0, 0x0191, "EEVm"),
+        HeatPumpParameterGroup(1, 0x0192, "EEV"),
+    ]
+    records = (
+        create_group_flag_record(0x0191, 0x0012)
+        + create_group_flag_record(0x0192, 0x1012)
+    )
+    result = Decoder.decode_group_flags(
+        [create_page(0x02, records, count=2)],
+        groups,
+    )
+    assert len(result) == 2
+    assert result[0].is_visible is True
+    assert result[1].is_visible is False
+    assert result[1].flags == 0x1012

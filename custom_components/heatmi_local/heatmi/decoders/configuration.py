@@ -41,6 +41,11 @@ class HeatPumpParameterGroup:
     def flags_hex(self) -> str:
         return f"{self.flags:04X}"
 
+    @property
+    def is_visible(self) -> bool:
+        """Return whether the configuration group is visible."""
+        return not bool(self.flags & 0x1000)
+
 
 @dataclass(frozen=True, slots=True)
 class HeatPumpEnumItem:
