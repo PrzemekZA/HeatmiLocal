@@ -1,4 +1,3 @@
-
 """Tests for the Heatmi basic DPS decoder."""
 
 import base64
@@ -7,10 +6,12 @@ import struct
 import pytest
 
 from custom_components.heatmi_local.heatmi.decoders.basic import (
+    HeatingEmitterType,
     HeatPumpBasicDecoder,
     HeatPumpBasicState,
     HeatPumpDhwState,
     HeatPumpZoneState,
+    get_allowed_heating_curves,
 )
 
 
@@ -22,6 +23,7 @@ def create_payload(
     current: int = 458,
     heating: int = 0,
     size: int = 244,
+    emitter_type: int = 2,
 ) -> bytes:
 
     data = bytearray(size)
@@ -33,6 +35,7 @@ def create_payload(
     struct.pack_into(">h", data, 0x12, additional2)
     struct.pack_into(">h", data, 0x1C, current)
 
+    data[0x45] = emitter_type
     data[0x51] = heating
 
     return bytes(data)
@@ -99,6 +102,7 @@ def test_decode_zone1():
         additional2=25,
         current=327,
         heating=1,
+        emitter_type=2,
     )
 
     result = HeatPumpBasicDecoder.decode_zone(106, data)
@@ -111,6 +115,7 @@ def test_decode_zone1():
     assert result.additional_temperature_1 == 45
     assert result.additional_temperature_2 == 25
     assert result.measured_temperature == pytest.approx(32.7)
+    assert result.heating_emitter_type is HeatingEmitterType.FLOOR_HEATING
     assert result.heating_active is True
     assert result.raw_data == data
 
@@ -120,6 +125,7 @@ def test_decode_zone2():
         enabled=0,
         target=30,
         current=215,
+        emitter_type=0,
     )
 
     result = HeatPumpBasicDecoder.decode_zone(108, data)
@@ -129,6 +135,7 @@ def test_decode_zone2():
     assert result.enabled is False
     assert result.target_temperature == 30
     assert result.measured_temperature == pytest.approx(21.5)
+    assert result.heating_emitter_type is HeatingEmitterType.RADIATOR
 
 
 def test_decode_zone_negative_temperature():
@@ -206,8 +213,8 @@ def test_extended_payload_size():
 def test_decode_all_basic_dps():
     response = {
         "dps": {
-            "106": encode_payload(create_payload(target=35)),
-            "108": encode_payload(create_payload(target=30)),
+            "106": encode_payload(create_payload(target=35, emitter_type=2)),
+            "108": encode_payload(create_payload(target=30, emitter_type=0)),
             "110": encode_payload(create_payload(target=50)),
         }
     }
@@ -221,6 +228,9 @@ def test_decode_all_basic_dps():
     assert result.zone1.target_temperature == 35
     assert result.zone2.target_temperature == 30
     assert result.dhw.target_temperature == 50
+
+    assert result.zone1.heating_emitter_type is HeatingEmitterType.FLOOR_HEATING
+    assert result.zone2.heating_emitter_type is HeatingEmitterType.RADIATOR
 
 
 @pytest.mark.parametrize(
@@ -343,3 +353,238 @@ def test_raw_data_is_immutable():
 
     assert result.raw_data[0x05] == 1
     assert result.enabled is True
+
+
+# Heating emitter type tests
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (0, HeatingEmitterType.RADIATOR),
+        (1, HeatingEmitterType.CONVECTOR),
+        (2, HeatingEmitterType.FLOOR_HEATING),
+        (3, None),
+        (127, None),
+        (255, None),
+    ],
+)
+def test_decode_heating_emitter_type(raw, expected):
+    result = HeatPumpBasicDecoder.decode_heating_emitter_type(raw)
+
+    assert result is expected
+
+
+@pytest.mark.parametrize("dps_id", [106, 108])
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (0, HeatingEmitterType.RADIATOR),
+        (1, HeatingEmitterType.CONVECTOR),
+        (2, HeatingEmitterType.FLOOR_HEATING),
+        (3, None),
+        (255, None),
+    ],
+)
+def test_decode_zone_heating_emitter_type(dps_id, raw, expected):
+    data = create_payload(emitter_type=raw)
+
+    result = HeatPumpBasicDecoder.decode_zone(dps_id, data)
+
+    assert result.heating_emitter_type is expected
+    assert result.raw_data[0x45] == raw
+
+
+def test_decode_independent_zone_emitter_types():
+    response = {
+        "dps": {
+            "106": encode_payload(create_payload(emitter_type=2)),
+            "108": encode_payload(create_payload(emitter_type=0)),
+        }
+    }
+
+    result = HeatPumpBasicDecoder.decode_dps(response)
+
+    assert result.zone1 is not None
+    assert result.zone2 is not None
+
+    assert result.zone1.heating_emitter_type is HeatingEmitterType.FLOOR_HEATING
+    assert result.zone2.heating_emitter_type is HeatingEmitterType.RADIATOR
+
+
+def test_unknown_emitter_type_does_not_prevent_decoding():
+    data = create_payload(
+        enabled=1,
+        target=35,
+        current=327,
+        emitter_type=255,
+    )
+
+    result = HeatPumpBasicDecoder.decode_zone(106, data)
+
+    assert result.heating_emitter_type is None
+    assert result.enabled is True
+    assert result.target_temperature == 35
+    assert result.measured_temperature == pytest.approx(32.7)
+
+
+def test_zone_emitter_type_raw_data_is_immutable():
+    data = bytearray(create_payload(emitter_type=2))
+
+    result = HeatPumpBasicDecoder.decode_zone(106, data)
+
+    data[0x45] = 0
+
+    assert result.raw_data[0x45] == 2
+    assert result.heating_emitter_type is HeatingEmitterType.FLOOR_HEATING
+
+
+def test_decode_emitter_type_minimum_payload_size():
+    data = create_payload(size=82, emitter_type=2)
+
+    result = HeatPumpBasicDecoder.decode_zone(106, data)
+
+    assert result.heating_emitter_type is HeatingEmitterType.FLOOR_HEATING
+
+
+def test_decode_emitter_type_changes():
+    expected_values = [
+        HeatingEmitterType.FLOOR_HEATING,
+        HeatingEmitterType.CONVECTOR,
+        HeatingEmitterType.RADIATOR,
+        HeatingEmitterType.FLOOR_HEATING,
+    ]
+
+    for emitter_type in expected_values:
+        data = create_payload(emitter_type=int(emitter_type))
+
+        result = HeatPumpBasicDecoder.decode_zone(106, data)
+
+        assert result.heating_emitter_type is emitter_type
+
+
+# Heating curve restrictions tests
+
+
+def test_allowed_heating_curves_radiator():
+    result = get_allowed_heating_curves(HeatingEmitterType.RADIATOR)
+
+    assert result == (0, 9, 10, 11, 12, 13, 14, 15, 16, 17)
+
+
+def test_allowed_heating_curves_floor_heating():
+    result = get_allowed_heating_curves(HeatingEmitterType.FLOOR_HEATING)
+
+    assert result == (0, 1, 2, 3, 4, 5, 6, 7, 8, 17)
+
+
+def test_allowed_heating_curves_convector():
+    result = get_allowed_heating_curves(HeatingEmitterType.CONVECTOR)
+
+    assert result == ()
+
+
+def test_allowed_heating_curves_unknown_emitter():
+    result = get_allowed_heating_curves(None)
+
+    assert result == ()
+
+
+@pytest.mark.parametrize(
+    "emitter_type",
+    [
+        HeatingEmitterType.RADIATOR,
+        HeatingEmitterType.FLOOR_HEATING,
+    ],
+)
+def test_custom_heating_curve_allowed(emitter_type):
+    result = get_allowed_heating_curves(emitter_type)
+
+    assert 17 in result
+
+
+@pytest.mark.parametrize(
+    "emitter_type",
+    [
+        HeatingEmitterType.CONVECTOR,
+        None,
+    ],
+)
+def test_custom_heating_curve_not_allowed(emitter_type):
+    result = get_allowed_heating_curves(emitter_type)
+
+    assert 17 not in result
+
+
+def test_low_temperature_curves_not_allowed_for_radiators():
+    result = get_allowed_heating_curves(HeatingEmitterType.RADIATOR)
+
+    assert all(value not in result for value in range(1, 9))
+
+
+def test_high_temperature_curves_not_allowed_for_floor_heating():
+    result = get_allowed_heating_curves(HeatingEmitterType.FLOOR_HEATING)
+
+    assert all(value not in result for value in range(9, 17))
+
+
+@pytest.mark.parametrize(
+    "emitter_type",
+    [
+        HeatingEmitterType.RADIATOR,
+        HeatingEmitterType.FLOOR_HEATING,
+    ],
+)
+def test_heating_curve_can_be_disabled(emitter_type):
+    result = get_allowed_heating_curves(emitter_type)
+
+    assert 0 in result
+
+
+@pytest.mark.parametrize(
+    "emitter_type",
+    [
+        HeatingEmitterType.CONVECTOR,
+        None,
+    ],
+)
+def test_heating_curve_cannot_be_disabled(emitter_type):
+    result = get_allowed_heating_curves(emitter_type)
+
+    assert 0 not in result
+
+
+@pytest.mark.parametrize(
+    "emitter_type",
+    [
+        HeatingEmitterType.RADIATOR,
+        HeatingEmitterType.CONVECTOR,
+        HeatingEmitterType.FLOOR_HEATING,
+        None,
+    ],
+)
+def test_invalid_heating_curve_values_not_allowed(emitter_type):
+    result = get_allowed_heating_curves(emitter_type)
+
+    assert -1 not in result
+    assert 18 not in result
+    assert 255 not in result
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (0, (0, 9, 10, 11, 12, 13, 14, 15, 16, 17)),
+        (1, ()),
+        (2, (0, 1, 2, 3, 4, 5, 6, 7, 8, 17)),
+        (255, ()),
+    ],
+)
+def test_allowed_heating_curves_from_decoded_zone(raw, expected):
+    data = create_payload(emitter_type=raw)
+
+    zone = HeatPumpBasicDecoder.decode_zone(106, data)
+
+    result = get_allowed_heating_curves(zone.heating_emitter_type)
+
+    assert result == expected

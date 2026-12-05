@@ -1,11 +1,33 @@
-
 """Decoder for Heatmi heating zones and domestic hot water."""
 
 import base64
 import binascii
 import struct
 from dataclasses import dataclass
+from enum import IntEnum
 from typing import Any, ClassVar
+
+
+class HeatingEmitterType(IntEnum):
+    """Heating emitter type."""
+
+    RADIATOR = 0
+    CONVECTOR = 1
+    FLOOR_HEATING = 2
+
+
+def get_allowed_heating_curves(
+    emitter_type: HeatingEmitterType | None,
+) -> tuple[int, ...]:
+    """Return allowed raw heating curve values."""
+
+    if emitter_type == HeatingEmitterType.RADIATOR:
+        return (0, *range(9, 18))
+
+    if emitter_type == HeatingEmitterType.FLOOR_HEATING:
+        return (*range(0, 9), 17)
+
+    return ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,6 +48,9 @@ class HeatPumpZoneState:
     additional_temperature_2: int
 
     measured_temperature: float
+
+    # Confirmed for zone 1, experimental for zone 2.
+    heating_emitter_type: HeatingEmitterType | None
 
     # Experimental interpretation.
     heating_active: bool | None
@@ -78,6 +103,7 @@ class HeatPumpBasicDecoder:
     OFFSET_ADDITIONAL_TEMPERATURE_1: ClassVar[int] = 0x10
     OFFSET_ADDITIONAL_TEMPERATURE_2: ClassVar[int] = 0x12
     OFFSET_CURRENT_TEMPERATURE: ClassVar[int] = 0x1C
+    OFFSET_HEATING_EMITTER_TYPE: ClassVar[int] = 0x45
     OFFSET_HEATING_ACTIVE: ClassVar[int] = 0x51
 
     EXPECTED_PAYLOAD_SIZE: ClassVar[int] = 244
@@ -104,6 +130,15 @@ class HeatPumpBasicDecoder:
     @staticmethod
     def _read_int16(data: bytes, offset: int) -> int:
         return struct.unpack_from(">h", data, offset)[0]
+
+    @staticmethod
+    def decode_heating_emitter_type(raw: int) -> HeatingEmitterType | None:
+        """Decode the raw heating emitter type."""
+
+        try:
+            return HeatingEmitterType(raw)
+        except ValueError:
+            return None
 
     @classmethod
     def _decode_base64(cls, value: Any) -> bytes | None:
@@ -143,6 +178,7 @@ class HeatPumpBasicDecoder:
             additional_temperature_1=cls._read_int16(data, cls.OFFSET_ADDITIONAL_TEMPERATURE_1),
             additional_temperature_2=cls._read_int16(data, cls.OFFSET_ADDITIONAL_TEMPERATURE_2),
             measured_temperature=cls._read_int16(data, cls.OFFSET_CURRENT_TEMPERATURE) / 10.0,
+            heating_emitter_type=cls.decode_heating_emitter_type(data[cls.OFFSET_HEATING_EMITTER_TYPE]),
             heating_active=cls._read_boolean(data, cls.OFFSET_HEATING_ACTIVE),
             raw_data=bytes(data),
         )
