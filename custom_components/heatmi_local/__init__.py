@@ -19,7 +19,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up a Heatmi configuration entry."""
 
     from homeassistant.const import CONF_HOST, CONF_PORT
-    from homeassistant.exceptions import ConfigEntryNotReady
+    from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady
 
     from .const import (
         CONF_DEVICE_ID,
@@ -40,17 +40,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     from .heatmi.dictionary_storage import HeatmiJsonDictionaryStorage
     from .heatmi.dictionary_overrides_storage import HeatmiJsonDictionaryOverridesStorage
     from .heatmi.scheduler import HeatmiScheduler, HeatmiSchedulerConfig
+    from .validation import is_valid_device_id
 
     data = entry.data
     options = entry.options
 
     device_id = data[CONF_DEVICE_ID]
 
+    if not is_valid_device_id(device_id):
+        raise ConfigEntryError("Invalid Heatmi device ID.")
+
     storage_path = Path(
         hass.config.path(
             ".storage",
             STORAGE_DIRECTORY,
-            entry.entry_id,
+            device_id,
         )
     )
 

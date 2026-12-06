@@ -91,11 +91,7 @@ async def test_successful_config_flow(
 ):
     validate = AsyncMock()
 
-    monkeypatch.setattr(
-        config_flow,
-        "validate_connection",
-        validate,
-    )
+    monkeypatch.setattr(config_flow, "validate_connection", validate)
 
     result = await submit_flow(hass, device_data)
 
@@ -142,11 +138,7 @@ async def test_invalid_configuration(
 ):
     validate = AsyncMock()
 
-    monkeypatch.setattr(
-        config_flow,
-        "validate_connection",
-        validate,
-    )
+    monkeypatch.setattr(config_flow, "validate_connection", validate)
 
     device_data[field] = value
 
@@ -161,18 +153,9 @@ async def test_invalid_configuration(
 @pytest.mark.parametrize(
     ("exception", "expected_error"),
     [
-        (
-            config_flow.HeatmiCannotConnectError,
-            "cannot_connect",
-        ),
-        (
-            config_flow.HeatmiInvalidResponseError,
-            "invalid_response",
-        ),
-        (
-            RuntimeError,
-            "unknown",
-        ),
+        (config_flow.HeatmiCannotConnectError, "cannot_connect"),
+        (config_flow.HeatmiInvalidResponseError, "invalid_response"),
+        (RuntimeError, "unknown"),
     ],
 )
 async def test_connection_errors(
@@ -184,11 +167,7 @@ async def test_connection_errors(
 ):
     validate = AsyncMock(side_effect=exception)
 
-    monkeypatch.setattr(
-        config_flow,
-        "validate_connection",
-        validate,
-    )
+    monkeypatch.setattr(config_flow, "validate_connection", validate)
 
     result = await submit_flow(hass, device_data)
 
@@ -207,11 +186,7 @@ async def test_duplicate_device(
 
     validate = AsyncMock()
 
-    monkeypatch.setattr(
-        config_flow,
-        "validate_connection",
-        validate,
-    )
+    monkeypatch.setattr(config_flow, "validate_connection", validate)
 
     result = await submit_flow(hass, device_data)
 
@@ -230,11 +205,7 @@ async def test_duplicate_device_different_ip(
 
     validate = AsyncMock()
 
-    monkeypatch.setattr(
-        config_flow,
-        "validate_connection",
-        validate,
-    )
+    monkeypatch.setattr(config_flow, "validate_connection", validate)
 
     updated_data = dict(device_data)
     updated_data[CONF_HOST] = "192.168.1.200"
@@ -252,15 +223,9 @@ async def test_local_key_preserved_after_error(
     device_data,
     monkeypatch,
 ):
-    validate = AsyncMock(
-        side_effect=config_flow.HeatmiCannotConnectError
-    )
+    validate = AsyncMock(side_effect=config_flow.HeatmiCannotConnectError)
 
-    monkeypatch.setattr(
-        config_flow,
-        "validate_connection",
-        validate,
-    )
+    monkeypatch.setattr(config_flow, "validate_connection", validate)
 
     result = await submit_flow(hass, device_data)
 
@@ -279,22 +244,14 @@ async def test_device_id_preserved(
 ):
     validate = AsyncMock()
 
-    monkeypatch.setattr(
-        config_flow,
-        "validate_connection",
-        validate,
-    )
+    monkeypatch.setattr(config_flow, "validate_connection", validate)
 
     device_data[CONF_DEVICE_ID] = "Heatmi 01_@+ą"
 
     result = await submit_flow(hass, device_data)
 
     assert result["type"] == FlowResultType.CREATE_ENTRY
-
-    assert (
-        result["data"][CONF_DEVICE_ID]
-        == "Heatmi 01_@+ą"
-    )
+    assert result["data"][CONF_DEVICE_ID] == "Heatmi 01_@+ą"
 
     await hass.async_block_till_done()
 
@@ -384,20 +341,9 @@ async def test_default_scheduler_intervals(
 
     config = entry.runtime_data.scheduler.config
 
-    assert (
-        config.system_status_interval
-        == DEFAULT_SYSTEM_STATUS_INTERVAL
-    )
-
-    assert (
-        config.module_status_interval
-        == DEFAULT_MODULE_STATUS_INTERVAL
-    )
-
-    assert (
-        config.main_parameters_interval
-        == DEFAULT_MAIN_PARAMETERS_INTERVAL
-    )
+    assert config.system_status_interval == DEFAULT_SYSTEM_STATUS_INTERVAL
+    assert config.module_status_interval == DEFAULT_MODULE_STATUS_INTERVAL
+    assert config.main_parameters_interval == DEFAULT_MAIN_PARAMETERS_INTERVAL
 
 
 async def test_custom_scheduler_intervals(
@@ -441,15 +387,8 @@ async def test_storage_paths(
         )
     )
 
-    assert (
-        client.dictionary_storage.file_path
-        == expected_path / "dictionary.json"
-    )
-
-    assert (
-        client.overrides_storage.file_path
-        == expected_path / "overrides.json"
-    )
+    assert client.dictionary_storage.file_path == expected_path / "dictionary.json"
+    assert client.overrides_storage.file_path == expected_path / "overrides.json"
 
 
 async def test_multiple_devices(
@@ -467,16 +406,23 @@ async def test_multiple_devices(
     first_entry = create_entry(hass, first_data)
     second_entry = create_entry(hass, second_data)
 
-    assert await hass.config_entries.async_setup(
-        first_entry.entry_id
-    )
+    assert await hass.config_entries.async_setup(first_entry.entry_id)
 
-    assert await hass.config_entries.async_setup(
-        second_entry.entry_id
-    )
+    await hass.async_block_till_done()
+
+    if second_entry.state == ConfigEntryState.NOT_LOADED:
+        assert await hass.config_entries.async_setup(second_entry.entry_id)
+
+    await hass.async_block_till_done()
+
+    assert first_entry.state == ConfigEntryState.LOADED
+    assert second_entry.state == ConfigEntryState.LOADED
 
     first = first_entry.runtime_data
     second = second_entry.runtime_data
+
+    assert first.is_running
+    assert second.is_running
 
     assert first is not second
     assert first.client is not second.client
@@ -484,24 +430,35 @@ async def test_multiple_devices(
     assert first.client.queue is not second.client.queue
     assert first.state is not second.state
 
-    assert (
-        first.client.dictionary_storage.file_path
-        != second.client.dictionary_storage.file_path
+    first_path = Path(
+        hass.config.path(".storage", DOMAIN, first_data[CONF_DEVICE_ID])
     )
 
-    assert (
-        first.client.overrides_storage.file_path
-        != second.client.overrides_storage.file_path
+    second_path = Path(
+        hass.config.path(".storage", DOMAIN, second_data[CONF_DEVICE_ID])
     )
 
-    assert await hass.config_entries.async_unload(
-        first_entry.entry_id
-    )
+    assert first.client.dictionary_storage.file_path == first_path / "dictionary.json"
+    assert second.client.dictionary_storage.file_path == second_path / "dictionary.json"
+
+    assert first.client.overrides_storage.file_path == first_path / "overrides.json"
+    assert second.client.overrides_storage.file_path == second_path / "overrides.json"
+
+    assert runtime_mocks["client_start"].await_count == 2
+    assert runtime_mocks["scheduler_start"].await_count == 2
+
+    assert await hass.config_entries.async_unload(first_entry.entry_id)
+
+    await hass.async_block_till_done()
+
+    assert first_entry.state == ConfigEntryState.NOT_LOADED
+    assert second_entry.state == ConfigEntryState.LOADED
 
     assert not first.is_running
     assert second.is_running
 
-    assert second_entry.state == ConfigEntryState.LOADED
+    runtime_mocks["client_stop"].assert_awaited_once()
+    runtime_mocks["scheduler_stop"].assert_awaited_once()
 
 
 async def test_storage_path_preserved_after_readding_device(
@@ -511,13 +468,12 @@ async def test_storage_path_preserved_after_readding_device(
 ):
     first_entry = create_entry(hass, device_data)
 
-    assert await hass.config_entries.async_setup(
-        first_entry.entry_id
-    )
+    assert await hass.config_entries.async_setup(first_entry.entry_id)
 
-    first_path = (
-        first_entry.runtime_data.client.dictionary_storage.file_path
-    )
+    first_client = first_entry.runtime_data.client
+
+    first_path = first_client.dictionary_storage.file_path
+    first_overrides_path = first_client.overrides_storage.file_path
 
     first_entry_id = first_entry.entry_id
 
@@ -528,15 +484,15 @@ async def test_storage_path_preserved_after_readding_device(
 
     assert second_entry.entry_id != first_entry_id
 
-    assert await hass.config_entries.async_setup(
-        second_entry.entry_id
-    )
+    assert await hass.config_entries.async_setup(second_entry.entry_id)
 
-    second_path = (
-        second_entry.runtime_data.client.dictionary_storage.file_path
-    )
+    second_client = second_entry.runtime_data.client
+
+    second_path = second_client.dictionary_storage.file_path
+    second_overrides_path = second_client.overrides_storage.file_path
 
     assert first_path == second_path
+    assert first_overrides_path == second_overrides_path
 
 
 async def test_setup_failure(
@@ -550,9 +506,7 @@ async def test_setup_failure(
 
     entry = create_entry(hass, device_data)
 
-    assert not await hass.config_entries.async_setup(
-        entry.entry_id
-    )
+    assert not await hass.config_entries.async_setup(entry.entry_id)
 
     assert entry.state == ConfigEntryState.SETUP_RETRY
 
@@ -587,11 +541,7 @@ async def test_connection_validation_success(
 
     device.get_dps = AsyncMock(side_effect=get_dps)
 
-    monkeypatch.setattr(
-        config_flow,
-        "TuyaDevice33",
-        MagicMock(return_value=device),
-    )
+    monkeypatch.setattr(config_flow, "TuyaDevice33", MagicMock(return_value=device))
 
     await config_flow.validate_connection(device_data)
 
@@ -617,17 +567,8 @@ async def test_connection_validation_timeout(
     device.get_dps = AsyncMock()
     device.disconnect = AsyncMock()
 
-    monkeypatch.setattr(
-        config_flow,
-        "TuyaDevice33",
-        MagicMock(return_value=device),
-    )
-
-    monkeypatch.setattr(
-        config_flow,
-        "VALIDATION_TIMEOUT",
-        0.01,
-    )
+    monkeypatch.setattr(config_flow, "TuyaDevice33", MagicMock(return_value=device))
+    monkeypatch.setattr(config_flow, "VALIDATION_TIMEOUT", 0.01)
 
     with pytest.raises(config_flow.HeatmiInvalidResponseError):
         await config_flow.validate_connection(device_data)
@@ -644,19 +585,12 @@ async def test_connection_validation_tcp_failure(
 ):
     device = MagicMock()
 
-    device.connect = AsyncMock(
-        side_effect=OSError("Connection refused")
-    )
-
+    device.connect = AsyncMock(side_effect=OSError("Connection refused"))
     device.start_communication = AsyncMock()
     device.get_dps = AsyncMock()
     device.disconnect = AsyncMock()
 
-    monkeypatch.setattr(
-        config_flow,
-        "TuyaDevice33",
-        MagicMock(return_value=device),
-    )
+    monkeypatch.setattr(config_flow, "TuyaDevice33", MagicMock(return_value=device))
 
     with pytest.raises(config_flow.HeatmiCannotConnectError):
         await config_flow.validate_connection(device_data)
