@@ -701,6 +701,26 @@ class HeatmiState:
 
         return self._zone1 if zone_number == 1 else self._zone2
 
+    def is_zone_temperature_writable(self, zone_number: int) -> bool:
+        """Return whether the reported zone limits allow manual adjustment."""
+
+        zone = self.get_zone(zone_number)
+
+        if not self.is_ready or not zone.available or zone.data is None:
+            return False
+
+        if zone.session_id != self.session_id:
+            return False
+
+        minimum = zone.data.min_temperature
+        maximum = zone.data.max_temperature
+
+        return (
+            type(minimum) is int
+            and type(maximum) is int
+            and minimum < maximum
+        )
+
     def get_parameter_group(
         self,
         group_index: int,
