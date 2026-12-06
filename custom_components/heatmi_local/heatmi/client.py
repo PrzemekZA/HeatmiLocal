@@ -32,6 +32,10 @@ class HeatmiClient:
     DHW_MAX_WRITE_ATTEMPTS = 2
     DHW_CONFIRMATION_CHECK_INTERVAL = 0.1
 
+    ZONE_CONFIRMATION_TIMEOUT = 10.0
+    ZONE_MAX_WRITE_ATTEMPTS = 2
+    ZONE_CONFIRMATION_CHECK_INTERVAL = 0.1
+
     PARAMETER_CONFIRMATION_DELAY = 1.0
 
     def __init__(self, device, dictionary_storage, overrides_storage):
@@ -691,6 +695,115 @@ class HeatmiClient:
             )
 
         await self._queue_dhw_control(enabled, temperature)
+
+    # ------------------------------------------------------------------
+    # Heating zone control
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _validate_zone_number(zone_number: int) -> None:
+        if type(zone_number) is not int or zone_number not in (1, 2):
+            raise HeatmiControlValidationError("Zone number must be 1 or 2.")
+
+    def _get_zone_control_state(self, zone_number, session_id):
+        self._ensure_control_ready(session_id)
+        section = self.state.get_zone(zone_number)
+        if not section.available or section.data is None or section.session_id != session_id:
+            raise HeatmiNotReadyError(f"Zone {zone_number} state is not available.")
+        return section.data
+
+    def _validate_zone_temperature(self, zone_number, temperature, zone):
+        if type(temperature) is not int or not -32768 <= temperature <= 32767:
+            raise HeatmiControlValidationError("Zone temperature must be a signed 16-bit integer.")
+        if not self.state.is_zone_temperature_writable(zone_number):
+            raise HeatmiControlValidationError(f"Zone {zone_number} temperature is not writable.")
+        if not zone.min_temperature <= temperature <= zone.max_temperature:
+            raise HeatmiControlValidationError(
+                f"Zone {zone_number} temperature must be between {zone.min_temperature} and {zone.max_temperature} °C."
+            )
+
+    async def _wait_for_zone_confirmation(self, zone_number, enabled, temperature, previous_update, session_id):
+        try:
+            async with asyncio.timeout(self.ZONE_CONFIRMATION_TIMEOUT):
+                while True:
+                    zone = self._get_zone_control_state(zone_number, session_id)
+                    section = self.state.get_zone(zone_number)
+                    if (
+                        section.last_updated is not None
+                        and section.last_updated != previous_update
+                        and zone.enabled == enabled
+                        and (temperature is None or zone.target_temperature == temperature)
+                    ):
+                        return
+                    await asyncio.sleep(self.ZONE_CONFIRMATION_CHECK_INTERVAL)
+        except TimeoutError as error:
+            raise HeatmiControlConfirmationError(f"Zone {zone_number} change not confirmed.") from error
+
+    async def _execute_zone_control(self, zone_number, enabled, temperature, session_id):
+        for attempt in range(1, self.ZONE_MAX_WRITE_ATTEMPTS + 1):
+            zone = self._get_zone_control_state(zone_number, session_id)
+            requested_enabled = zone.enabled if enabled is None else enabled
+            requested_temperature = zone.target_temperature if temperature is None else temperature
+
+            if type(requested_enabled) is not bool:
+                raise HeatmiControlValidationError("Zone enabled state is unknown.")
+            if temperature is not None:
+                self._validate_zone_temperature(zone_number, temperature, zone)
+            if type(requested_temperature) is not int or not -32768 <= requested_temperature <= 32767:
+                raise HeatmiControlValidationError("Zone target temperature is invalid.")
+
+            if zone.enabled == requested_enabled and (temperature is None or zone.target_temperature == temperature):
+                return
+
+            previous_update = self.state.get_zone(zone_number).last_updated
+            request = Builder.set_zone(zone_number, requested_enabled, requested_temperature)
+            _LOGGER.debug(
+                "Sending zone %s command: enabled=%s, temperature=%s, attempt=%s",
+                zone_number, requested_enabled, requested_temperature, attempt,
+            )
+            await self.device.set_dps(request.dps_id, request.payload)
+
+            try:
+                await self._wait_for_zone_confirmation(
+                    zone_number, requested_enabled, temperature, previous_update, session_id
+                )
+                _LOGGER.debug("Zone %s command confirmed.", zone_number)
+                return
+            except HeatmiControlConfirmationError:
+                self._ensure_control_ready(session_id)
+                if attempt >= self.ZONE_MAX_WRITE_ATTEMPTS:
+                    raise
+                _LOGGER.warning("Zone %s command not confirmed. Retrying.", zone_number)
+
+    async def _queue_zone_control(self, zone_number, enabled, temperature):
+        self._validate_zone_number(zone_number)
+        session_id = self.state.session_id
+        self._ensure_control_ready(session_id)
+
+        async def run():
+            await self._execute_zone_control(zone_number, enabled, temperature, session_id)
+
+        await self.queue.execute(f"control:zone:{zone_number}", run, Priority.CONTROL)
+
+    async def set_zone_enabled(self, zone_number: int, enabled: bool) -> None:
+        """Enable or disable a zone while preserving its current target."""
+        if type(enabled) is not bool:
+            raise HeatmiControlValidationError("Zone enabled must be a boolean.")
+        await self._queue_zone_control(zone_number, enabled, None)
+
+    async def set_zone_temperature(self, zone_number: int, temperature: int) -> None:
+        """Change a zone target while preserving its enabled state."""
+        if type(temperature) is not int:
+            raise HeatmiControlValidationError("Zone temperature must be an integer.")
+        await self._queue_zone_control(zone_number, None, temperature)
+
+    async def set_zone(self, zone_number: int, enabled: bool, temperature: int) -> None:
+        """Change a zone enabled state and target together."""
+        if type(enabled) is not bool:
+            raise HeatmiControlValidationError("Zone enabled must be a boolean.")
+        if type(temperature) is not int:
+            raise HeatmiControlValidationError("Zone temperature must be an integer.")
+        await self._queue_zone_control(zone_number, enabled, temperature)
 
     # ------------------------------------------------------------------
     # Configuration parameter control
