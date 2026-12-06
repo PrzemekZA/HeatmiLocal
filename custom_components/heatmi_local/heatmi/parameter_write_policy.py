@@ -29,7 +29,7 @@ class HeatmiParameterWritePolicy:
             parameter_id=0x01B5,
             group_index=0,
             parameter_index=26,
-            enum_dictionary_id=23,
+            enum_dictionary_id=0x23,
             name="Zone 1 heating curve",
         ),
     })

@@ -25,7 +25,7 @@ Policy = HeatmiParameterWritePolicy
 PARAMETER_ID = 0x01B5
 GROUP_INDEX = 0
 PARAMETER_INDEX = 26
-ENUM_DICTIONARY_ID = 23
+ENUM_DICTIONARY_ID = 0x23
 
 FLOOR_CURVES = (*range(0, 9), 17)
 RADIATOR_CURVES = (0, *range(9, 18))
@@ -44,7 +44,7 @@ def create_state(allowed_curves=FLOOR_CURVES):
         index=PARAMETER_INDEX,
         id=PARAMETER_ID,
         name="Zone 1 heating curve",
-        format=0x0037,
+        format=0x0043,
         raw_value=5,
         raw_min_value=0,
         raw_max_value=17,
@@ -80,7 +80,7 @@ def create_state(allowed_curves=FLOOR_CURVES):
 
     items = [
         HeatPumpEnumItem(
-            id=0x1700 + index,
+            id=0x2300 + index,
             dictionary_id=ENUM_DICTIONARY_ID,
             index=index,
             name=name,
@@ -331,7 +331,7 @@ def test_hidden_parameter():
 
     state = create_state()
 
-    parameter = change_parameter(state, format=0x0437)
+    parameter = change_parameter(state, format=0x0443)
 
     assert not parameter.is_visible
 
@@ -344,7 +344,7 @@ def test_read_only_parameter():
 
     state = create_state()
 
-    parameter = change_parameter(state, format=0x0837)
+    parameter = change_parameter(state, format=0x0843)
 
     assert parameter.is_read_only
 
@@ -357,7 +357,7 @@ def test_hidden_and_read_only_parameter():
 
     state = create_state()
 
-    parameter = change_parameter(state, format=0x0C37)
+    parameter = change_parameter(state, format=0x0C43)
 
     assert not parameter.is_visible
     assert parameter.is_read_only
@@ -391,7 +391,10 @@ def test_parameter_without_value():
         0x000E,
         0x000F,
         0x0036,
+        0x0037,
         0x0038,
+        0x0042,
+        0x0044,
     ],
 )
 def test_unexpected_parameter_format(parameter_format):
@@ -415,6 +418,40 @@ def test_correct_enum_format():
     assert parameter.enum_dictionary_id == ENUM_DICTIONARY_ID
 
     Policy.validate(state, PARAMETER_ID, 5)
+
+
+def test_observed_heating_curve_parameter():
+
+    state = create_state()
+
+    # Actual parameter record received from the heat pump:
+    # 01 B5 00 43 00 04 00 11 00 00
+
+    record = bytes.fromhex("01 B5 00 43 00 04 00 11 00 00")
+
+    parameter = change_parameter(
+        state,
+        id=int.from_bytes(record[0:2], "big"),
+        format=int.from_bytes(record[2:4], "big"),
+        raw_value=int.from_bytes(record[4:6], "big"),
+        raw_max_value=int.from_bytes(record[6:8], "big"),
+        raw_min_value=int.from_bytes(record[8:10], "big"),
+        value="L4",
+    )
+
+    assert parameter.id == 0x01B5
+    assert parameter.format == 0x0043
+    assert parameter.enum_dictionary_id == 0x23
+    assert parameter.raw_value == 4
+    assert parameter.raw_min_value == 0
+    assert parameter.raw_max_value == 17
+    assert parameter.is_visible
+    assert not parameter.is_read_only
+
+    rule = Policy.validate(state, PARAMETER_ID, 5)
+
+    assert rule.enum_dictionary_id == 0x23
+    assert rule.parameter_index == 26
 
 
 # ------------------------------------------------------------------
@@ -712,6 +749,7 @@ def test_validation_does_not_modify_current_curve():
 
     Policy.validate(state, PARAMETER_ID, 11)
 
+    assert state.get_parameter.return_value == original
     assert original.raw_value == 5
     assert original.value == "L5"
 
