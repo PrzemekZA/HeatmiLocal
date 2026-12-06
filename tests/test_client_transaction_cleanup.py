@@ -4,7 +4,6 @@ import asyncio
 import base64
 import struct
 
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -16,6 +15,9 @@ from custom_components.heatmi_local.heatmi.collector import (
 )
 from custom_components.heatmi_local.heatmi.request_queue import (
     HeatmiRequestPriority as Priority,
+)
+from custom_components.heatmi_local.heatmi.requests import (
+    HeatmiRequestBuilder as Builder,
 )
 
 
@@ -47,14 +49,9 @@ def create_report(transaction_id, group_index=0):
 
 
 def create_request(transaction_id):
-    """Create a simulated Heatmi request."""
+    """Create a real parameter values request for group zero."""
 
-    return SimpleNamespace(
-        transaction_id=transaction_id,
-        dps_id=118,
-        payload="test",
-        response_types=(5,),
-    )
+    return Builder.parameter_group(0, True, transaction_id=transaction_id)
 
 
 def assert_collector_empty(collector):
@@ -108,7 +105,7 @@ async def test_one_thousand_successful_transactions_are_removed(client):
 
     client.device.set_dps.side_effect = send_response
 
-    for transaction_id in range(1, 1001):
+    for transaction_id in range(0x01000001, 0x01000000 + 1001):
 
         request = create_request(transaction_id)
 
@@ -236,7 +233,7 @@ async def test_repeated_send_failures_remove_transactions(client):
 
     client.device.set_dps.side_effect = fail_send
 
-    for transaction_id in range(1, 101):
+    for transaction_id in range(0x01000001, 0x01000000 + 101):
 
         request = create_request(transaction_id)
 
@@ -268,7 +265,7 @@ async def test_repeated_decoder_failures_remove_transactions(client):
 
     client.device.set_dps.side_effect = send_response
 
-    for transaction_id in range(1, 101):
+    for transaction_id in range(0x01000001, 0x01000000 + 101):
 
         request = create_request(transaction_id)
 
@@ -310,7 +307,7 @@ async def test_repeated_response_timeouts_remove_transactions(client):
     client.collector.wait_for_responses = short_wait
     client.device.set_dps.side_effect = send_partial_response
 
-    for transaction_id in range(1, 51):
+    for transaction_id in range(0x01000001, 0x01000000 + 51):
 
         request = create_request(transaction_id)
 
@@ -332,7 +329,7 @@ async def test_repeated_response_timeouts_remove_transactions(client):
 async def test_cancelled_exchange_removes_transaction(client):
     """Cancelling an exchange must remove its response and waiter."""
 
-    transaction_id = 12345
+    transaction_id = 0x01003039
 
     async def send_partial_response(dps_id, payload):
         client.collector.process_page(

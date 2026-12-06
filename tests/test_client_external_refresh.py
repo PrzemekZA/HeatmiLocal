@@ -368,6 +368,8 @@ async def test_own_response_and_external_report_are_separated(client):
     client._group = read_group
 
     client._active_tx = OWN_TX
+    client._active_response_types = frozenset((5,))
+    client._active_group_index = 0
 
     client._on_dps(
         create_report(
@@ -390,6 +392,8 @@ async def test_own_response_and_external_report_are_separated(client):
     assert 1 in client._external
 
     client._active_tx = None
+    client._active_response_types = frozenset()
+    client._active_group_index = None
 
     await wait_for_external_refresh(client)
 

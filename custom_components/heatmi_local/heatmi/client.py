@@ -4,6 +4,7 @@ import asyncio
 import base64
 import logging
 
+from collections import OrderedDict
 from contextlib import suppress
 
 from .collector import HeatPumpResponseCollector
@@ -60,11 +61,14 @@ class HeatmiClient:
 
         self._error = None
         self._active_tx = None
+        self._active_response_types = frozenset()
+        self._active_group_index = None
 
         self._external = set()
         self._external_task = None
 
-        self._recent = set()
+        self._recent: OrderedDict[int, None] = OrderedDict()
+        self._recent_external: OrderedDict[int, None] = OrderedDict()
         self._zone1_limits_transition = None
 
     async def start(self):
@@ -148,10 +152,27 @@ class HeatmiClient:
                 tx = int.from_bytes(data[:4], "big")
 
                 if tx == self._active_tx:
+                    response_type = data[6]
+                    group_matches = (
+                        self._active_group_index is None
+                        or response_type not in (Builder.RESPONSE_PARAMETER_NAMES, Builder.RESPONSE_PARAMETER_VALUES)
+                        or data[7] == self._active_group_index
+                    )
+                    if response_type in self._active_response_types and group_matches:
+                        self.collector.process_page(dps, data)
+                        continue
 
-                    self.collector.process_page(dps, data)
+                    _LOGGER.warning(
+                        "Possible transaction collision: tx=%08X, response_type=%s, group=%s",
+                        tx, response_type, data[7],
+                    )
 
-                elif tx not in self._recent and data[6] == 5:
+                if tx not in self._recent:
+
+                    self._remember_external_transaction(tx)
+
+                    if data[6] != 5:
+                        continue
 
                     self._external.add(data[7])
 
@@ -183,6 +204,23 @@ class HeatmiClient:
 
                 _LOGGER.exception("External group refresh failed")
 
+    def _create_transaction_id(self, transaction_type):
+        """Generate a transaction ID not used by an active or recent exchange."""
+
+        for _ in range(32):
+            transaction_id = Builder.create_transaction_id(transaction_type)
+
+            if (
+                transaction_id == self._active_tx
+                or transaction_id in self._recent
+                or transaction_id in self._recent_external
+            ):
+                continue
+
+            return transaction_id
+
+        raise RuntimeError("Unable to generate a unique transaction ID.")
+
     def _remember_transaction(self, transaction_id):
 
         if transaction_id is None:
@@ -193,15 +231,33 @@ class HeatmiClient:
 
         if len(self._recent) >= 1024:
 
-            self._recent.pop()
+            self._recent.popitem(last=False)
 
-        self._recent.add(transaction_id)
+        self._recent[transaction_id] = None
+
+    def _remember_external_transaction(self, transaction_id):
+        if transaction_id is None or transaction_id in self._recent_external:
+            return
+
+        if len(self._recent_external) >= 1024:
+            self._recent_external.popitem(last=False)
+
+        self._recent_external[transaction_id] = None
 
     async def _exchange(self, requests, decode):
 
         tx = requests[0].transaction_id
 
+        types = tuple(t for request in requests for t in request.response_types)
+        group_index = None
+        for request in requests:
+            if Builder.RESPONSE_PARAMETER_NAMES in request.response_types or Builder.RESPONSE_PARAMETER_VALUES in request.response_types:
+                group_index = request.data[7]
+                break
+
         self._active_tx = tx
+        self._active_response_types = frozenset(types)
+        self._active_group_index = group_index
 
         try:
 
@@ -212,12 +268,6 @@ class HeatmiClient:
                     await asyncio.sleep(1)
 
                 await self.device.set_dps(request.dps_id, request.payload)
-
-            types = tuple(
-                t
-                for request in requests
-                for t in request.response_types
-            )
 
             await self.collector.wait_for_responses(tx, types, timeout=30)
 
@@ -230,6 +280,8 @@ class HeatmiClient:
         finally:
 
             self._active_tx = None
+            self._active_response_types = frozenset()
+            self._active_group_index = None
 
             self.collector.remove_transaction(tx)
 
@@ -256,7 +308,7 @@ class HeatmiClient:
         dictionary = self.resolver.dictionary.clone()
 
         configuration = await self._exchange(
-            Builder.configuration_definitions(),
+            Builder.configuration_definitions(transaction_id=self._create_transaction_id(Builder.TRANSACTION_CONFIGURATION)),
             lambda tx: HeatPumpConfigurationDecoder.decode(
                 self.collector, tx
             ),
@@ -281,7 +333,7 @@ class HeatmiClient:
             try:
 
                 values = await self._exchange(
-                    (Builder.parameter_group(index, True),),
+                    (Builder.parameter_group(index, True, transaction_id=self._create_transaction_id(Builder.TRANSACTION_CONFIGURATION)),),
                     lambda tx: HeatPumpConfigurationDecoder.decode_parameter_group_values(
                         self.collector,
                         tx,
@@ -301,7 +353,7 @@ class HeatmiClient:
         if values is None:
 
             values = await self._exchange(
-                (Builder.parameter_group(index),),
+                (Builder.parameter_group(index, transaction_id=self._create_transaction_id(Builder.TRANSACTION_CONFIGURATION)),),
                 lambda tx: HeatPumpConfigurationDecoder.decode_parameter_group(
                     self.collector,
                     tx,
@@ -339,7 +391,7 @@ class HeatmiClient:
             return values, enums
 
         values, enums = await self._exchange(
-            (Builder.system_status(),),
+            (Builder.system_status(transaction_id=self._create_transaction_id(Builder.TRANSACTION_STATUS)),),
             decode,
         )
 
@@ -376,7 +428,7 @@ class HeatmiClient:
             )
 
         values, definitions = await self._exchange(
-            (Builder.module_status(),),
+            (Builder.module_status(transaction_id=self._create_transaction_id(Builder.TRANSACTION_STATUS)),),
             decode,
         )
 
@@ -953,6 +1005,7 @@ class HeatmiClient:
             rule.group_index,
             rule.parameter_index,
             raw_value,
+            transaction_id=self._create_transaction_id(Builder.TRANSACTION_CONFIGURATION),
         )
 
         self._ensure_control_ready(session_id)
@@ -1280,7 +1333,7 @@ class HeatmiClient:
                     self.collector.clear()
 
                     self._external.clear()
-                    self._recent.clear()
+                    # Preserve bounded transaction histories across reconnects.
 
                     self._external_task = None
 

@@ -4,7 +4,6 @@ import asyncio
 import base64
 import struct
 
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -14,6 +13,9 @@ from custom_components.heatmi_local.heatmi.client import HeatmiClient
 from custom_components.heatmi_local.heatmi.request_queue import (
     HeatmiRequestCancelledError,
     HeatmiRequestPriority as Priority,
+)
+from custom_components.heatmi_local.heatmi.requests import (
+    HeatmiRequestBuilder as Builder,
 )
 
 
@@ -43,14 +45,9 @@ def create_report(transaction_id, group_index=0, total_pages=1, page_index=0, re
 
 
 def create_request(transaction_id):
-    """Create a simulated request."""
+    """Create a real parameter values request for group zero."""
 
-    return SimpleNamespace(
-        transaction_id=transaction_id,
-        dps_id=118,
-        payload="test",
-        response_types=(5,),
-    )
+    return Builder.parameter_group(0, True, transaction_id=transaction_id)
 
 
 async def wait_until(predicate, timeout=2):
