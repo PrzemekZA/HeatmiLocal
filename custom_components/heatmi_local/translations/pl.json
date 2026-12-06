@@ -25,7 +25,7 @@
     "error": {
       "invalid_name": "Nazwa urządzenia nie może być pusta.",
       "invalid_host": "Wprowadź prawidłowy adres IP.",
-      "invalid_device_id": "Identyfikator urządzenia nie może być pusty.",
+      "invalid_device_id": "Wprowadź prawidłowy identyfikator urządzenia.",
       "invalid_local_key": "Local Key musi zawierać dokładnie 16 bajtów.",
       "cannot_connect": "Nie można połączyć się z pompą ciepła.",
       "invalid_response": "Urządzenie nie zwróciło prawidłowych danych Heatmi. Sprawdź Local Key i konfigurację urządzenia.",
@@ -33,6 +33,25 @@
     },
     "abort": {
       "already_configured": "To urządzenie jest już skonfigurowane."
+    }
+  },
+  "entity": {
+    "climate": {
+      "zone1": {
+        "name": "Strefa grzewcza 1"
+      },
+      "zone2": {
+        "name": "Strefa grzewcza 2"
+      }
+    },
+    "water_heater": {
+      "dhw": {
+        "name": "Ciepła woda użytkowa",
+        "state": {
+          "on": "Włączona",
+          "off": "Wyłączona"
+        }
+      }
     }
   }
 }

@@ -14,6 +14,8 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
+PLATFORMS = ("climate", "water_heater")
+
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up a Heatmi configuration entry."""
@@ -109,11 +111,27 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     entry.runtime_data = coordinator
 
+    try:
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    except BaseException:
+
+        try:
+            await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+        except Exception:
+            _LOGGER.exception("Unable to unload Heatmi platforms after setup failure.")
+
+        finally:
+            await coordinator.async_stop()
+
+        raise
+
     entry.async_on_unload(
         entry.add_update_listener(async_update_listener)
     )
 
-    _LOGGER.debug("Heatmi runtime initialized")
+    _LOGGER.debug("Heatmi runtime and platforms initialized")
 
     return True
 
@@ -121,11 +139,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a Heatmi configuration entry."""
 
+    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+    if not unload_ok:
+        return False
+
     coordinator = entry.runtime_data
 
     await coordinator.async_stop()
 
-    _LOGGER.debug("Heatmi runtime stopped")
+    _LOGGER.debug("Heatmi runtime and platforms stopped")
 
     return True
 

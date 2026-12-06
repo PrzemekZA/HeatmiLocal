@@ -1,3 +1,4 @@
+
 {
   "title": "Heatmi Local",
   "config": {
@@ -24,7 +25,7 @@
     "error": {
       "invalid_name": "Device name cannot be empty.",
       "invalid_host": "Enter a valid IP address.",
-      "invalid_device_id": "Device ID cannot be empty.",
+      "invalid_device_id": "Enter a valid device ID.",
       "invalid_local_key": "Local Key must contain exactly 16 bytes.",
       "cannot_connect": "Cannot connect to the heat pump.",
       "invalid_response": "The device did not return valid Heatmi data. Check the Local Key and device configuration.",
@@ -32,6 +33,25 @@
     },
     "abort": {
       "already_configured": "This device is already configured."
+    }
+  },
+  "entity": {
+    "climate": {
+      "zone1": {
+        "name": "Heating zone 1"
+      },
+      "zone2": {
+        "name": "Heating zone 2"
+      }
+    },
+    "water_heater": {
+      "dhw": {
+        "name": "Domestic hot water",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      }
     }
   }
 }
