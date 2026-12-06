@@ -37,6 +37,8 @@ class HeatmiClient:
     ZONE_CONFIRMATION_CHECK_INTERVAL = 0.1
 
     PARAMETER_CONFIRMATION_DELAY = 1.0
+    ZONE_LIMITS_TIMEOUT = 20.0
+    ZONE_LIMITS_CHECK_INTERVAL = 0.1
 
     def __init__(self, device, dictionary_storage, overrides_storage):
 
@@ -63,6 +65,7 @@ class HeatmiClient:
         self._external_task = None
 
         self._recent = set()
+        self._zone1_limits_transition = None
 
     async def start(self):
 
@@ -739,7 +742,39 @@ class HeatmiClient:
         except TimeoutError as error:
             raise HeatmiControlConfirmationError(f"Zone {zone_number} change not confirmed.") from error
 
+    async def _wait_for_zone_limits(self, zone_number, session_id):
+        """Require fresh, mode-consistent limits after a local curve transition."""
+        self._ensure_control_ready(session_id)
+        transition = self._zone1_limits_transition
+        if zone_number != 1 or transition is None:
+            return
+        transition_session, previous_update, curve_active = transition
+        if transition_session != session_id:
+            self._zone1_limits_transition = None
+            return
+        if curve_active is None:
+            raise HeatmiControlConfirmationError("Heating curve outcome is unknown; refresh or reconnect before changing temperature.")
+        try:
+            async with asyncio.timeout(self.ZONE_LIMITS_TIMEOUT):
+                while True:
+                    zone = self._get_zone_control_state(zone_number, session_id)
+                    section = self.state.get_zone(zone_number)
+                    minimum, maximum = zone.min_temperature, zone.max_temperature
+                    if (
+                        section.last_updated is not None
+                        and section.last_updated != previous_update
+                        and type(minimum) is int and type(maximum) is int
+                        and (minimum == maximum if curve_active else minimum < maximum)
+                    ):
+                        self._zone1_limits_transition = None
+                        return
+                    await asyncio.sleep(self.ZONE_LIMITS_CHECK_INTERVAL)
+        except TimeoutError as error:
+            raise HeatmiControlConfirmationError("Zone 1 limits not confirmed after heating curve change.") from error
+
     async def _execute_zone_control(self, zone_number, enabled, temperature, session_id):
+        if temperature is not None:
+            await self._wait_for_zone_limits(zone_number, session_id)
         for attempt in range(1, self.ZONE_MAX_WRITE_ATTEMPTS + 1):
             zone = self._get_zone_control_state(zone_number, session_id)
             requested_enabled = zone.enabled if enabled is None else enabled
@@ -900,6 +935,10 @@ class HeatmiClient:
         # Do not write a parameter that already has the requested value.
 
         if original_raw_value == raw_value:
+            if parameter_id == 0x01B5 and self._zone1_limits_transition is not None:
+                transition_session, previous_update, expected = self._zone1_limits_transition
+                if transition_session == session_id and expected is None:
+                    self._zone1_limits_transition = (session_id, previous_update, bool(raw_value))
 
             _LOGGER.debug(
                 "Parameter 0x%04X already has requested value %s.",
@@ -931,6 +970,12 @@ class HeatmiClient:
             raw_value,
             request.transaction_id_hex,
         )
+
+        # Mark the outcome uncertain before transmission, including failed sends.
+        if parameter_id == 0x01B5:
+            previous_update = self.state.zone1.last_updated
+            previous_transition = self._zone1_limits_transition
+            self._zone1_limits_transition = (session_id, previous_update, None)
 
         # The command is sent exactly once.
         # A communication failure does not prove that the write failed.
@@ -1013,6 +1058,15 @@ class HeatmiClient:
 
         # A valid readback always remains in the state, even when the
         # returned value differs from the requested value.
+
+        if parameter_id == 0x01B5:
+            actual_curve = confirmed_parameter.raw_value
+            if bool(original_raw_value) != bool(actual_curve) or (
+                previous_transition is not None and previous_transition[0] == session_id
+            ):
+                self._zone1_limits_transition = (session_id, previous_update, bool(actual_curve))
+            else:
+                self._zone1_limits_transition = None
 
         if confirmed_parameter.raw_value != raw_value:
 
