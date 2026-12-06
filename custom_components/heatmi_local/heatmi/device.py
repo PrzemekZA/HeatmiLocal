@@ -1,4 +1,3 @@
-
 """Asynchronous communication with Tuya 3.3 devices."""
 
 import asyncio
@@ -27,6 +26,10 @@ class TuyaConnectionError(TuyaDeviceError):
 
 class TuyaResponseError(TuyaDeviceError):
     """Invalid Tuya device response."""
+
+
+class TuyaSendLockTimeoutError(TimeoutError):
+    """Timeout while waiting for the shared send lock."""
 
 
 class TuyaDevice33:
@@ -69,6 +72,7 @@ class TuyaDevice33:
         self._writer: asyncio.StreamWriter | None = None
 
         self._sequence = 1
+        self._communication_failed = False
 
         self._send_lock = asyncio.Lock()
         self._lifecycle_lock = asyncio.Lock()
@@ -84,7 +88,8 @@ class TuyaDevice33:
         """Return whether the TCP connection is available."""
 
         return (
-            self._reader is not None
+            not self._communication_failed
+            and self._reader is not None
             and self._writer is not None
             and not self._writer.is_closing()
         )
@@ -163,6 +168,7 @@ class TuyaDevice33:
                     tcp_socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
                 self._sequence = 1
+                self._communication_failed = False
 
                 _LOGGER.debug("TCP connection established")
 
@@ -243,27 +249,62 @@ class TuyaDevice33:
     ) -> int:
         """Send a Tuya packet using the shared send lock."""
 
-        async with asyncio.timeout(timeout):
-            async with self._send_lock:
-                writer = self._writer
+        writer = self._writer
 
-                if writer is None or writer.is_closing():
-                    raise TuyaConnectionError("No active TCP connection.")
+        if writer is None or writer.is_closing() or self._communication_failed:
+            raise TuyaConnectionError("No active TCP connection.")
 
-                sequence = self._sequence
-                self._sequence = (self._sequence + 1) & 0xFFFFFFFF
+        transmission_started = False
 
-                packet = TuyaPacket33.build(sequence, command, payload)
+        try:
+            async with asyncio.timeout(timeout):
+                async with self._send_lock:
 
-                _LOGGER.debug(
-                    "TX CMD: 0x%02X, SEQ: %d, LEN: %d",
-                    command, sequence, len(packet)
-                )
+                    if (
+                        writer is not self._writer
+                        or writer.is_closing()
+                        or self._communication_failed
+                    ):
+                        raise TuyaConnectionError("TCP connection is no longer available.")
 
-                writer.write(packet)
-                await writer.drain()
+                    sequence = self._sequence
+                    self._sequence = (self._sequence + 1) & 0xFFFFFFFF
 
-                return sequence
+                    packet = TuyaPacket33.build(sequence, command, payload)
+
+                    _LOGGER.debug(
+                        "TX CMD: 0x%02X, SEQ: %d, LEN: %d",
+                        command, sequence, len(packet)
+                    )
+
+                    transmission_started = True
+
+                    writer.write(packet)
+                    await writer.drain()
+
+                    return sequence
+
+        except asyncio.CancelledError:
+            raise
+
+        except TimeoutError as error:
+
+            if not transmission_started:
+                raise TuyaSendLockTimeoutError(
+                    "Timeout while waiting for the send lock."
+                ) from error
+
+            if writer is self._writer:
+                self._handle_communication_error(error)
+
+            raise
+
+        except OSError as error:
+
+            if transmission_started and writer is self._writer:
+                self._handle_communication_error(error)
+
+            raise
 
     async def _receive_packet(self) -> TuyaPacket33:
         """Receive a complete Tuya packet."""
@@ -420,7 +461,11 @@ class TuyaDevice33:
                 if not self.is_connected:
                     break
 
-                await self.send_heartbeat()
+                try:
+                    await self.send_heartbeat()
+
+                except TuyaSendLockTimeoutError:
+                    _LOGGER.warning("Heartbeat skipped: send lock timeout")
 
         except asyncio.CancelledError:
             raise
@@ -434,12 +479,16 @@ class TuyaDevice33:
     def _handle_communication_error(self, error: Exception) -> None:
         """Abort the connection after a communication failure."""
 
+        if self._communication_failed or self._writer is None:
+            return
+
+        self._communication_failed = True
+
         _LOGGER.warning("Tuya communication error: %s", error)
 
         current_task = asyncio.current_task()
 
-        if self._writer is not None:
-            self._writer.close()
+        self._writer.close()
 
         for task in (self._receive_task, self._heartbeat_task):
             if task is not None and task is not current_task:
