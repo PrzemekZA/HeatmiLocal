@@ -12,6 +12,7 @@ from .decoders.configuration import HeatPumpConfigurationDecoder
 from .decoders.system_status import HeatPumpSystemStatusDecoder
 from .decoders.module_status import HeatPumpModuleStatusDecoder
 from .dictionary_resolver import HeatmiDictionaryResolver
+from .parameter_write_policy import HeatmiParameterWritePolicy
 from .request_queue import HeatmiRequestQueue, HeatmiRequestPriority as Priority
 from .requests import HeatmiRequestBuilder as Builder
 from .state import HeatmiState
@@ -30,6 +31,8 @@ class HeatmiClient:
     DHW_CONFIRMATION_TIMEOUT = 10.0
     DHW_MAX_WRITE_ATTEMPTS = 2
     DHW_CONFIRMATION_CHECK_INTERVAL = 0.1
+
+    PARAMETER_CONFIRMATION_DELAY = 1.0
 
     def __init__(self, device, dictionary_storage, overrides_storage):
 
@@ -173,6 +176,20 @@ class HeatmiClient:
 
                 _LOGGER.exception("External group refresh failed")
 
+    def _remember_transaction(self, transaction_id):
+
+        if transaction_id is None:
+            return
+
+        if transaction_id in self._recent:
+            return
+
+        if len(self._recent) >= 1024:
+
+            self._recent.pop()
+
+        self._recent.add(transaction_id)
+
     async def _exchange(self, requests, decode):
 
         tx = requests[0].transaction_id
@@ -209,11 +226,7 @@ class HeatmiClient:
 
             self.collector.remove_transaction(tx)
 
-            self._recent.add(tx)
-
-            if len(self._recent) > 1024:
-
-                self._recent.pop()
+            self._remember_transaction(tx)
 
     async def _commit(self, dictionary):
 
@@ -250,13 +263,13 @@ class HeatmiClient:
     # Configuration parameter groups
     # ------------------------------------------------------------------
 
-    async def _group(self, index):
+    async def _group(self, index, force_full=False):
 
         dictionary = self.resolver.dictionary.clone()
 
         session = self.state.session_id
 
-        if dictionary.has_parameter_group(index):
+        if not force_full and dictionary.has_parameter_group(index):
 
             try:
 
@@ -678,6 +691,295 @@ class HeatmiClient:
             )
 
         await self._queue_dhw_control(enabled, temperature)
+
+    # ------------------------------------------------------------------
+    # Configuration parameter control
+    # ------------------------------------------------------------------
+
+    async def _read_parameter_group_for_control(
+        self,
+        group_index: int,
+        session_id: int,
+        force_full: bool = False,
+    ):
+        """Read a parameter group directly inside a control operation."""
+
+        self._ensure_control_ready(session_id)
+
+        section_name = self.state.parameter_group_section(group_index)
+
+        try:
+
+            values = await self._group(group_index, force_full=force_full)
+
+            self._ensure_control_ready(session_id)
+
+            section = self.state.get_parameter_group(group_index)
+
+            if (
+                not section.available
+                or section.data is None
+                or section.session_id != session_id
+            ):
+
+                raise HeatmiNotReadyError(
+                    "Parameter group is not available after refresh."
+                )
+
+            return values
+
+        except Exception as error:
+
+            self.state.set_section_error(section_name, str(error), session_id)
+
+            raise
+
+    async def _execute_parameter_control(
+        self,
+        parameter_id: int,
+        raw_value: int,
+        session_id: int,
+    ) -> None:
+        """Execute a single parameter write with explicit readback."""
+
+        self._ensure_control_ready(session_id)
+
+        # Validate the current state before sending any requests.
+
+        rule = HeatmiParameterWritePolicy.validate(
+            self.state,
+            parameter_id,
+            raw_value,
+        )
+
+        section_name = self.state.parameter_group_section(rule.group_index)
+
+        # Read the complete group before writing.
+        # Do not rely exclusively on cached parameter definitions.
+
+        await self._read_parameter_group_for_control(
+            rule.group_index,
+            session_id,
+            force_full=True,
+        )
+
+        # Validate again using freshly received parameter data.
+
+        rule = HeatmiParameterWritePolicy.validate(
+            self.state,
+            parameter_id,
+            raw_value,
+        )
+
+        parameter = self.state.get_parameter(
+            rule.group_index,
+            rule.parameter_index,
+        )
+
+        if parameter is None:
+
+            raise HeatmiControlValidationError(
+                "Parameter is not available after refresh."
+            )
+
+        original_raw_value = parameter.raw_value
+
+        # Do not write a parameter that already has the requested value.
+
+        if original_raw_value == raw_value:
+
+            _LOGGER.debug(
+                "Parameter 0x%04X already has requested value %s.",
+                parameter_id,
+                raw_value,
+            )
+
+            return
+
+        request = Builder.set_parameter(
+            rule.group_index,
+            rule.parameter_index,
+            raw_value,
+        )
+
+        self._ensure_control_ready(session_id)
+
+        # Ignore spontaneous reports belonging to our own write transaction.
+        # Confirmation is performed using a separate explicit read request.
+
+        self._remember_transaction(request.transaction_id)
+
+        _LOGGER.info(
+            "Writing parameter 0x%04X: group=%s, index=%s, old=%s, new=%s, tx=%s",
+            parameter_id,
+            rule.group_index,
+            rule.parameter_index,
+            original_raw_value,
+            raw_value,
+            request.transaction_id_hex,
+        )
+
+        # The command is sent exactly once.
+        # A communication failure does not prove that the write failed.
+
+        try:
+
+            await self.device.set_dps(request.dps_id, request.payload)
+
+        except Exception as error:
+
+            message = (
+                f"Unable to confirm transmission of parameter "
+                f"0x{parameter_id:04X}: {error}. "
+                f"The parameter may have been changed."
+            )
+
+            self.state.set_section_error(section_name, message, session_id)
+
+            raise HeatmiControlConfirmationError(message) from error
+
+        # Do not expose the old group values as current while the write
+        # is awaiting confirmation.
+
+        self.state.set_section_error(
+            section_name,
+            "Parameter write awaiting confirmation.",
+            session_id,
+        )
+
+        try:
+
+            await asyncio.sleep(self.PARAMETER_CONFIRMATION_DELAY)
+
+            self._ensure_control_ready(session_id)
+
+            # Read back the parameter values using the definitions
+            # refreshed immediately before the write.
+
+            await self._read_parameter_group_for_control(
+                rule.group_index,
+                session_id,
+            )
+
+        except Exception as error:
+
+            message = (
+                f"Unable to confirm parameter 0x{parameter_id:04X}: "
+                f"{error}. The parameter may have been changed."
+            )
+
+            self.state.set_section_error(section_name, message, session_id)
+
+            raise HeatmiControlConfirmationError(message) from error
+
+        self._ensure_control_ready(session_id)
+
+        confirmed_parameter = self.state.get_parameter(
+            rule.group_index,
+            rule.parameter_index,
+        )
+
+        # Verify that the returned parameter still has the expected identity.
+
+        if (
+            confirmed_parameter is None
+            or confirmed_parameter.id != rule.parameter_id
+            or confirmed_parameter.group_index != rule.group_index
+            or confirmed_parameter.index != rule.parameter_index
+            or not confirmed_parameter.has_value
+        ):
+
+            message = (
+                f"Unable to verify parameter identity after writing "
+                f"0x{parameter_id:04X}."
+            )
+
+            self.state.set_section_error(section_name, message, session_id)
+
+            raise HeatmiControlConfirmationError(message)
+
+        # A valid readback always remains in the state, even when the
+        # returned value differs from the requested value.
+
+        if confirmed_parameter.raw_value != raw_value:
+
+            message = (
+                f"Parameter 0x{parameter_id:04X} change not confirmed. "
+                f"Original value: {original_raw_value}, "
+                f"requested value: {raw_value}, "
+                f"actual value: {confirmed_parameter.raw_value}."
+            )
+
+            _LOGGER.warning(message)
+
+            raise HeatmiControlConfirmationError(message)
+
+        _LOGGER.info(
+            "Parameter 0x%04X write confirmed: %s -> %s.",
+            parameter_id,
+            original_raw_value,
+            confirmed_parameter.raw_value,
+        )
+
+    # ------------------------------------------------------------------
+    # Public configuration parameter control operations
+    # ------------------------------------------------------------------
+
+    async def set_parameter(
+        self,
+        parameter_id: int,
+        raw_value: int,
+    ) -> None:
+        """Write an explicitly supported configuration parameter."""
+
+        session_id = self.state.session_id
+
+        self._ensure_control_ready(session_id)
+
+        # Reject unsupported or invalid writes before entering the queue.
+
+        HeatmiParameterWritePolicy.validate(
+            self.state,
+            parameter_id,
+            raw_value,
+        )
+
+        async def run():
+
+            await self._execute_parameter_control(
+                parameter_id,
+                raw_value,
+                session_id,
+            )
+
+        await self.queue.execute(
+            f"control:parameter:{parameter_id:04X}",
+            run,
+            Priority.CONTROL,
+        )
+
+    async def set_heating_curve(
+        self,
+        zone_number: int,
+        raw_value: int,
+    ) -> None:
+        """Change the heating curve of an explicitly supported zone."""
+
+        if not isinstance(zone_number, int) or isinstance(zone_number, bool):
+
+            raise HeatmiControlValidationError(
+                "Heating zone number must be an integer."
+            )
+
+        # Zone 2 parameter writes have not yet been verified.
+
+        if zone_number != 1:
+
+            raise HeatmiControlValidationError(
+                f"Heating curve writes are not supported for zone {zone_number}."
+            )
+
+        await self.set_parameter(0x01B5, raw_value)
 
     # ------------------------------------------------------------------
     # Initial synchronization
