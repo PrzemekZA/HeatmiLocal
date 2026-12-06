@@ -1,0 +1,38 @@
+
+{
+  "title": "Heatmi Local",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Configure Heatmi heat pump",
+        "description": "Enter the local connection details of your Heatmi heat pump.",
+        "data": {
+          "name": "Device name",
+          "host": "IP address",
+          "device_id": "Device ID",
+          "local_key": "Local Key",
+          "port": "TCP port"
+        },
+        "data_description": {
+          "name": "Name displayed in Home Assistant.",
+          "host": "Local IP address of the heat pump.",
+          "device_id": "Tuya device identifier.",
+          "local_key": "16-byte Tuya local encryption key.",
+          "port": "Local Tuya TCP port, normally 6668."
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Device name cannot be empty.",
+      "invalid_host": "Enter a valid IP address.",
+      "invalid_device_id": "Device ID cannot be empty.",
+      "invalid_local_key": "Local Key must contain exactly 16 bytes.",
+      "cannot_connect": "Cannot connect to the heat pump.",
+      "invalid_response": "The device did not return valid Heatmi data. Check the Local Key and device configuration.",
+      "unknown": "An unexpected error occurred."
+    },
+    "abort": {
+      "already_configured": "This device is already configured."
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "domain": "heatmi_local",
+  "name": "Heatmi Local",
+  "codeowners": ["@PrzemekZA"],
+  "config_flow": true,
+  "documentation": "https://github.com/PrzemekZA/HeatmiLocal",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/PrzemekZA/HeatmiLocal/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

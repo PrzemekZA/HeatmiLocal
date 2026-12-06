@@ -1,0 +1,132 @@
+
+"""Home Assistant integration for Heatmi heat pumps."""
+
+from __future__ import annotations
+
+import logging
+
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from homeassistant.config_entries import ConfigEntry
+    from homeassistant.core import HomeAssistant
+
+_LOGGER = logging.getLogger(__name__)
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Set up a Heatmi configuration entry."""
+
+    from homeassistant.const import CONF_HOST, CONF_PORT
+    from homeassistant.exceptions import ConfigEntryNotReady
+
+    from .const import (
+        CONF_DEVICE_ID,
+        CONF_LOCAL_KEY,
+        CONF_SYSTEM_STATUS_INTERVAL,
+        CONF_MODULE_STATUS_INTERVAL,
+        CONF_MAIN_PARAMETERS_INTERVAL,
+        DEFAULT_PORT,
+        DEFAULT_SYSTEM_STATUS_INTERVAL,
+        DEFAULT_MODULE_STATUS_INTERVAL,
+        DEFAULT_MAIN_PARAMETERS_INTERVAL,
+        STORAGE_DIRECTORY,
+    )
+
+    from .coordinator import HeatmiCoordinator
+    from .heatmi.client import HeatmiClient
+    from .heatmi.device import TuyaDevice33
+    from .heatmi.dictionary_storage import HeatmiJsonDictionaryStorage
+    from .heatmi.dictionary_overrides_storage import HeatmiJsonDictionaryOverridesStorage
+    from .heatmi.scheduler import HeatmiScheduler, HeatmiSchedulerConfig
+
+    data = entry.data
+    options = entry.options
+
+    device_id = data[CONF_DEVICE_ID]
+
+    storage_path = Path(
+        hass.config.path(
+            ".storage",
+            STORAGE_DIRECTORY,
+            entry.entry_id,
+        )
+    )
+
+    dictionary_storage = HeatmiJsonDictionaryStorage(
+        storage_path / "dictionary.json",
+        device_id,
+    )
+
+    overrides_storage = HeatmiJsonDictionaryOverridesStorage(
+        storage_path / "overrides.json",
+        device_id,
+    )
+
+    device = TuyaDevice33(
+        ip_address=data[CONF_HOST],
+        device_id=device_id,
+        local_key=data[CONF_LOCAL_KEY],
+        port=data.get(CONF_PORT, DEFAULT_PORT),
+    )
+
+    client = HeatmiClient(
+        device,
+        dictionary_storage,
+        overrides_storage,
+    )
+
+    scheduler_config = HeatmiSchedulerConfig(
+        system_status_interval=options.get(
+            CONF_SYSTEM_STATUS_INTERVAL,
+            DEFAULT_SYSTEM_STATUS_INTERVAL,
+        ),
+        module_status_interval=options.get(
+            CONF_MODULE_STATUS_INTERVAL,
+            DEFAULT_MODULE_STATUS_INTERVAL,
+        ),
+        main_parameters_interval=options.get(
+            CONF_MAIN_PARAMETERS_INTERVAL,
+            DEFAULT_MAIN_PARAMETERS_INTERVAL,
+        ),
+    )
+
+    scheduler = HeatmiScheduler(client, scheduler_config)
+    coordinator = HeatmiCoordinator(client, scheduler)
+
+    try:
+        await coordinator.async_start()
+
+    except Exception as error:
+        raise ConfigEntryNotReady(
+            "Cannot initialize Heatmi runtime."
+        ) from error
+
+    entry.runtime_data = coordinator
+
+    entry.async_on_unload(
+        entry.add_update_listener(async_update_listener)
+    )
+
+    _LOGGER.debug("Heatmi runtime initialized")
+
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Unload a Heatmi configuration entry."""
+
+    coordinator = entry.runtime_data
+
+    await coordinator.async_stop()
+
+    _LOGGER.debug("Heatmi runtime stopped")
+
+    return True
+
+
+async def async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Reload the integration after configuration changes."""
+
+    await hass.config_entries.async_reload(entry.entry_id)

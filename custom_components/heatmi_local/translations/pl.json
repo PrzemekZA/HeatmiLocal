@@ -1,0 +1,38 @@
+
+{
+  "title": "Heatmi Local",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Konfiguracja pompy ciepła Heatmi",
+        "description": "Wprowadź dane lokalnego połączenia z pompą ciepła Heatmi.",
+        "data": {
+          "name": "Nazwa urządzenia",
+          "host": "Adres IP",
+          "device_id": "Device ID",
+          "local_key": "Local Key",
+          "port": "Port TCP"
+        },
+        "data_description": {
+          "name": "Nazwa wyświetlana w Home Assistant.",
+          "host": "Lokalny adres IP pompy ciepła.",
+          "device_id": "Identyfikator urządzenia Tuya.",
+          "local_key": "16-bajtowy lokalny klucz szyfrowania Tuya.",
+          "port": "Port lokalnej komunikacji Tuya, domyślnie 6668."
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Nazwa urządzenia nie może być pusta.",
+      "invalid_host": "Wprowadź prawidłowy adres IP.",
+      "invalid_device_id": "Identyfikator urządzenia nie może być pusty.",
+      "invalid_local_key": "Local Key musi zawierać dokładnie 16 bajtów.",
+      "cannot_connect": "Nie można połączyć się z pompą ciepła.",
+      "invalid_response": "Urządzenie nie zwróciło prawidłowych danych Heatmi. Sprawdź Local Key i konfigurację urządzenia.",
+      "unknown": "Wystąpił nieoczekiwany błąd."
+    },
+    "abort": {
+      "already_configured": "To urządzenie jest już skonfigurowane."
+    }
+  }
+}
