@@ -1164,9 +1164,9 @@ class HeatmiClient:
             Priority.BACKGROUND,
         )
 
-        await self.read_system_status()
+        await self.read_system_status(Priority.BACKGROUND)
 
-        await self.read_module_status()
+        await self.read_module_status(Priority.BACKGROUND)
 
         for group in self.resolver.dictionary.configuration.configuration.groups:
 
