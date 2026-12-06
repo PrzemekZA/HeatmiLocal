@@ -49,6 +49,8 @@ class HeatmiRequestBuilder:
 
     PAYLOAD_SIZE = 244
 
+    DPS_ZONE1_COMMAND = 107
+    DPS_ZONE2_COMMAND = 109
     DPS_DHW_COMMAND = 111
     DPS_MODULE_STATUS = 117
     DPS_SYSTEM_STATUS = 137
@@ -274,6 +276,28 @@ class HeatmiRequestBuilder:
                 cls.RESPONSE_MODULE_DEFINITIONS,
                 cls.RESPONSE_MODULE_VALUES,
             ),
+        )
+
+    @classmethod
+    def set_zone(
+        cls,
+        zone_number: int,
+        enabled: bool,
+        temperature: int,
+    ) -> HeatmiRequest:
+        """Build a heating zone enable and target temperature command."""
+
+        cls._validate_integer("Zone number", zone_number, 1, 2)
+        cls._validate_boolean("Zone enabled", enabled)
+        cls._validate_integer("Zone temperature", temperature, -32768, 32767)
+
+        data = bytearray(cls.PAYLOAD_SIZE)
+        data[1] = 0x01 if enabled else 0x00
+        data[2:4] = temperature.to_bytes(2, "big", signed=True)
+
+        return HeatmiRequest(
+            dps_id=cls.DPS_ZONE1_COMMAND if zone_number == 1 else cls.DPS_ZONE2_COMMAND,
+            data=bytes(data),
         )
 
     @classmethod
