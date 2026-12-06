@@ -212,6 +212,13 @@ class HeatmiClientTest:
         print("22. Show zone 1 heating curve")
         print("23. Set zone 1 heating curve")
         self.separator()
+        print("HEATING ZONE CONTROL")
+        print("24. Show heating zone state")
+        print("25. Enable heating zone")
+        print("26. Disable heating zone")
+        print("27. Set zone target temperature")
+        print("28. Set zone enabled state and temperature")
+        self.separator()
         print(" 0. Exit")
 
         self.separator()
@@ -258,14 +265,16 @@ class HeatmiClientTest:
         )
 
         print(
-            f"Additional temperature 1: "
+            f"Maximum temperature: "
             f"{self.format_value(zone.max_temperature)} °C"
         )
 
         print(
-            f"Additional temperature 2: "
+            f"Minimum temperature: "
             f"{self.format_value(zone.min_temperature)} °C"
         )
+
+        print(f"Target temperature writable: {self.state.is_zone_temperature_writable(zone_number)}")
 
         curve = self.state.get_heating_curve(zone_number)
 
@@ -380,6 +389,81 @@ class HeatmiClientTest:
             print("DHW operation completed successfully.")
         finally:
             self.show_dhw()
+            print(f"Operation time: {time.monotonic() - started:.3f} s")
+
+    async def execute_zone_control(self, option: str) -> None:
+        answer = await self.read_input("Select heating zone (1/2, Enter = cancel): ")
+        if answer not in ("1", "2"):
+            print("Operation cancelled or invalid zone.")
+            return
+        zone_number = int(answer)
+        self.show_zone(zone_number)
+        if option == "24":
+            return
+
+        session = self.state.session_id
+        section = self.state.get_zone(zone_number)
+        if not self.state.is_ready or not section.available or section.data is None or section.session_id != session:
+            print("Zone control unavailable.")
+            return
+        enabled = None
+        temperature = None
+        if option in ("25", "26"):
+            enabled = option == "25"
+        if option in ("27", "28") and not self.state.is_zone_temperature_writable(zone_number):
+            print("Manual target temperature is not writable.")
+            return
+        if option == "28":
+            answer = await self.read_input("Zone enabled (1/0, Enter = cancel): ")
+            if answer not in ("0", "1"):
+                print("Operation cancelled.")
+                return
+            enabled = answer == "1"
+        if option in ("27", "28"):
+            section = self.state.get_zone(zone_number)
+            if self.state.session_id != session or section.data is None or not self.state.is_zone_temperature_writable(zone_number):
+                print("Zone state changed. Operation cancelled.")
+                return
+            minimum = section.data.min_temperature
+            maximum = section.data.max_temperature
+            answer = await self.read_input(f"Target temperature [{minimum}-{maximum}] (Enter = cancel): ")
+            try:
+                temperature = int(answer)
+            except ValueError:
+                print("Operation cancelled or invalid temperature.")
+                return
+            if not minimum <= temperature <= maximum:
+                print("Temperature outside limits.")
+                return
+        print(f"Requested zone {zone_number} change: enabled={enabled}, temperature={temperature} (None = unchanged)")
+        if (await self.read_input("Confirm zone change (y/N): ")).lower() != "y":
+            print("Operation cancelled.")
+            return
+        section = self.state.get_zone(zone_number)
+        if not self.state.is_ready or self.state.session_id != session or not section.available or section.data is None or section.session_id != session:
+            print("Zone state or session changed. Operation cancelled.")
+            return
+        if temperature is not None:
+            if not self.state.is_zone_temperature_writable(zone_number):
+                print("Manual target temperature is no longer writable.")
+                return
+            if not section.data.min_temperature <= temperature <= section.data.max_temperature:
+                print("Temperature limits changed. Operation cancelled.")
+                return
+        started = time.monotonic()
+        try:
+            if enabled is not None and temperature is not None:
+                await self.client.set_zone(zone_number, enabled, temperature)
+            elif enabled is not None:
+                await self.client.set_zone_enabled(zone_number, enabled)
+            else:
+                await self.client.set_zone_temperature(zone_number, temperature)
+            print("Zone operation completed successfully (confirmed or already in requested state).")
+        except Exception:
+            print("Operation failed. Check the actual zone state before repeating the write.")
+            raise
+        finally:
+            self.show_zone(zone_number)
             print(f"Operation time: {time.monotonic() - started:.3f} s")
 
     def heating_curve_snapshot(self):
@@ -1140,6 +1224,10 @@ class HeatmiClientTest:
                     elif option == "23":
 
                         await self.heating_curve_control(write=True)
+
+                    elif option in ("24", "25", "26", "27", "28"):
+
+                        await self.execute_zone_control(option)
 
                     else:
 
