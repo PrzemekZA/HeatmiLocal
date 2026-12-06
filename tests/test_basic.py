@@ -112,8 +112,8 @@ def test_decode_zone1():
     assert result.zone_number == 1
     assert result.enabled is True
     assert result.target_temperature == 35
-    assert result.additional_temperature_1 == 45
-    assert result.additional_temperature_2 == 25
+    assert result.max_temperature == 45
+    assert result.min_temperature == 25
     assert result.measured_temperature == pytest.approx(32.7)
     assert result.heating_emitter_type is HeatingEmitterType.FLOOR_HEATING
     assert result.heating_active is True
@@ -151,7 +151,7 @@ def test_decode_zone_signed_additional_temperature():
 
     result = HeatPumpBasicDecoder.decode_zone(106, data)
 
-    assert result.additional_temperature_1 == -10
+    assert result.max_temperature == -10
 
 
 @pytest.mark.parametrize(

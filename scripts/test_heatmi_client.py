@@ -259,12 +259,12 @@ class HeatmiClientTest:
 
         print(
             f"Additional temperature 1: "
-            f"{self.format_value(zone.additional_temperature_1)} °C"
+            f"{self.format_value(zone.max_temperature)} °C"
         )
 
         print(
             f"Additional temperature 2: "
-            f"{self.format_value(zone.additional_temperature_2)} °C"
+            f"{self.format_value(zone.min_temperature)} °C"
         )
 
         curve = self.state.get_heating_curve(zone_number)

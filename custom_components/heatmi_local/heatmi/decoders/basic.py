@@ -34,8 +34,14 @@ def get_allowed_heating_curves(
 class HeatPumpZoneState:
     """Heating zone state.
 
-    The exact meaning of additional temperatures and measured
-    temperature has not yet been confirmed.
+    Minimum and maximum temperatures define the currently
+    available target temperature range.
+
+    When the heating curve is active, both limits are equal
+    to the automatically calculated target temperature.
+
+    The exact meaning of measured temperature has not yet
+    been confirmed.
     """
 
     dps_id: int
@@ -44,8 +50,8 @@ class HeatPumpZoneState:
     enabled: bool | None
     target_temperature: int
 
-    additional_temperature_1: int
-    additional_temperature_2: int
+    max_temperature: int
+    min_temperature: int
 
     measured_temperature: float
 
@@ -100,8 +106,8 @@ class HeatPumpBasicDecoder:
 
     OFFSET_ENABLED: ClassVar[int] = 0x05
     OFFSET_TARGET_TEMPERATURE: ClassVar[int] = 0x0E
-    OFFSET_ADDITIONAL_TEMPERATURE_1: ClassVar[int] = 0x10
-    OFFSET_ADDITIONAL_TEMPERATURE_2: ClassVar[int] = 0x12
+    OFFSET_MAX_TEMPERATURE: ClassVar[int] = 0x10
+    OFFSET_MIN_TEMPERATURE: ClassVar[int] = 0x12
     OFFSET_CURRENT_TEMPERATURE: ClassVar[int] = 0x1C
     OFFSET_HEATING_EMITTER_TYPE: ClassVar[int] = 0x45
     OFFSET_HEATING_ACTIVE: ClassVar[int] = 0x51
@@ -175,8 +181,8 @@ class HeatPumpBasicDecoder:
             zone_number=zone_number,
             enabled=cls._read_boolean(data, cls.OFFSET_ENABLED),
             target_temperature=cls._read_int16(data, cls.OFFSET_TARGET_TEMPERATURE),
-            additional_temperature_1=cls._read_int16(data, cls.OFFSET_ADDITIONAL_TEMPERATURE_1),
-            additional_temperature_2=cls._read_int16(data, cls.OFFSET_ADDITIONAL_TEMPERATURE_2),
+            max_temperature=cls._read_int16(data, cls.OFFSET_MAX_TEMPERATURE),
+            min_temperature=cls._read_int16(data, cls.OFFSET_MIN_TEMPERATURE),
             measured_temperature=cls._read_int16(data, cls.OFFSET_CURRENT_TEMPERATURE) / 10.0,
             heating_emitter_type=cls.decode_heating_emitter_type(data[cls.OFFSET_HEATING_EMITTER_TYPE]),
             heating_active=cls._read_boolean(data, cls.OFFSET_HEATING_ACTIVE),
@@ -192,8 +198,8 @@ class HeatPumpBasicDecoder:
             dps_id=cls.DPS_DHW,
             enabled=cls._read_boolean(data, cls.OFFSET_ENABLED),
             target_temperature=cls._read_uint16(data, cls.OFFSET_TARGET_TEMPERATURE),
-            max_temperature=cls._read_uint16(data, cls.OFFSET_ADDITIONAL_TEMPERATURE_1),
-            min_temperature=cls._read_uint16(data, cls.OFFSET_ADDITIONAL_TEMPERATURE_2),
+            max_temperature=cls._read_uint16(data, cls.OFFSET_MAX_TEMPERATURE),
+            min_temperature=cls._read_uint16(data, cls.OFFSET_MIN_TEMPERATURE),
             current_temperature=cls._read_int16(data, cls.OFFSET_CURRENT_TEMPERATURE) / 10.0,
             heating_active=cls._read_boolean(data, cls.OFFSET_HEATING_ACTIVE),
             raw_data=bytes(data),
