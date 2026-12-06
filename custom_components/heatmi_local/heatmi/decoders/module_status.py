@@ -203,6 +203,11 @@ class HeatPumpModuleStatusDecoder:
                         f"0x{parameter_id:04X}."
                     ) from error
 
+                if parameter_id in result and result[parameter_id] != name:
+                    raise HeatPumpModuleStatusError(
+                        f"Conflicting module definition: 0x{parameter_id:04X}."
+                    )
+
                 result[parameter_id] = name
 
                 offset += name_length
@@ -218,7 +223,7 @@ class HeatPumpModuleStatusDecoder:
     ) -> list[HeatPumpModuleStatusParameter]:
         """Decode current module status values."""
 
-        result: list[HeatPumpModuleStatusParameter] = []
+        result: dict[int, HeatPumpModuleStatusParameter] = {}
 
         for data in cls._prepare_pages(pages, cls.RESPONSE_VALUES):
 
@@ -265,22 +270,26 @@ class HeatPumpModuleStatusDecoder:
                     unit_code,
                 )
 
-                result.append(
-                    HeatPumpModuleStatusParameter(
-                        id=parameter_id,
-                        name=name,
-                        flags=flags,
-                        precision=precision,
-                        unit_code=unit_code,
-                        raw_value=raw_value,
-                        numeric_value=numeric_value,
-                        unit=cls.get_unit(unit_code),
-                    )
+                parameter = HeatPumpModuleStatusParameter(
+                    id=parameter_id,
+                    name=name,
+                    flags=flags,
+                    precision=precision,
+                    unit_code=unit_code,
+                    raw_value=raw_value,
+                    numeric_value=numeric_value,
+                    unit=cls.get_unit(unit_code),
                 )
 
+                if parameter_id in result and result[parameter_id] != parameter:
+                    raise HeatPumpModuleStatusError(
+                        f"Conflicting module value: 0x{parameter_id:04X}."
+                    )
+
+                result[parameter_id] = parameter
                 offset += cls.VALUE_RECORD_SIZE
 
-        return result
+        return list(result.values())
 
     @classmethod
     def decode_module_status_definitions(

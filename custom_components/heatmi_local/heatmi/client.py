@@ -5,7 +5,6 @@ import base64
 import logging
 
 from collections import OrderedDict
-from contextlib import suppress
 
 from .collector import HeatPumpResponseCollector
 from .decoders.basic import HeatPumpBasicDecoder
@@ -91,16 +90,32 @@ class HeatmiClient:
 
         async with self._lock:
 
-            if self._task is not None:
+            cancellation = None
 
-                self._task.cancel()
+            try:
+                if self._task is not None:
+                    self._task.cancel()
+                    completion = asyncio.gather(self._task, return_exceptions=True)
 
-                with suppress(asyncio.CancelledError):
-                    await self._task
+                    while not completion.done():
+                        try:
+                            await asyncio.shield(completion)
+                        except asyncio.CancelledError as error:
+                            cancellation = error
 
+                    result = completion.result()[0]
+
+                    if isinstance(result, BaseException) and not isinstance(result, asyncio.CancelledError):
+                        if cancellation is None:
+                            raise result
+                        _LOGGER.error("Heatmi worker shutdown failed: %s", result)
+
+            finally:
                 self._task = None
+                self.state.set_disconnected(self.state.session_id)
 
-            self.state.set_disconnected(self.state.session_id)
+            if cancellation is not None:
+                raise cancellation
 
     def _on_error(self, error):
 

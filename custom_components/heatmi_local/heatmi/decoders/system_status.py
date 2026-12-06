@@ -177,6 +177,11 @@ class HeatPumpSystemStatusDecoder:
 
                 name = cls._decode_text(data, offset, length)
 
+                if item_id in result and result[item_id] != name:
+                    raise HeatPumpSystemStatusError(
+                        f"Conflicting system ENUM definition: 0x{item_id:04X}."
+                    )
+
                 result[item_id] = name
 
                 offset += length
