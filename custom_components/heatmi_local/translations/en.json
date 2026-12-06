@@ -52,6 +52,212 @@
           "off": "Off"
         }
       }
+    },
+    "binary_sensor": {
+      "zone1_heating_active": {
+        "name": "Zone 1 heating active"
+      },
+      "zone2_heating_active": {
+        "name": "Zone 2 heating active"
+      },
+      "dhw_heating_active": {
+        "name": "DHW heating active"
+      }
+    },
+    "sensor": {
+      "dhw_temperature": {
+        "name": "DHW temperature"
+      },
+      "zone1_heating_emitter_type": {
+        "name": "Zone 1 heating emitter type",
+        "state": {
+          "radiator": "Radiator",
+          "convector": "Convector",
+          "floor_heating": "Floor heating"
+        }
+      },
+      "zone2_heating_emitter_type": {
+        "name": "Zone 2 heating emitter type",
+        "state": {
+          "radiator": "Radiator",
+          "convector": "Convector",
+          "floor_heating": "Floor heating"
+        }
+      },
+      "room_temperature": {
+        "name": "Room temperature"
+      },
+      "outdoor_temperature": {
+        "name": "Outdoor temperature"
+      },
+      "system_dhw_temperature": {
+        "name": "DHW temperature (T5)"
+      },
+      "outlet_water_temperature": {
+        "name": "Outlet water temperature (TWout2)"
+      },
+      "s3v1_output": {
+        "name": "S3V1 output",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "s3v2_output": {
+        "name": "S3V2 output",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "s3v3_output": {
+        "name": "S3V3 output",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "module_bak_0145": {
+        "name": "BAK (0145)"
+      },
+      "main_expansion_valve_position": {
+        "name": "Main expansion valve position"
+      },
+      "secondary_expansion_valve_position": {
+        "name": "Secondary expansion valve position"
+      },
+      "heat_exchanger_fin_temperature": {
+        "name": "Heat exchanger fin temperature (TF)"
+      },
+      "discharge_temperature": {
+        "name": "Discharge temperature (TD)"
+      },
+      "suction_temperature": {
+        "name": "Suction temperature (TS)"
+      },
+      "tv_temperature": {
+        "name": "TV temperature"
+      },
+      "module_bak_014c": {
+        "name": "BAK (014C)"
+      },
+      "tes_temperature": {
+        "name": "TES temperature"
+      },
+      "tcs_temperature": {
+        "name": "TCS temperature"
+      },
+      "suction_pressure": {
+        "name": "Suction pressure"
+      },
+      "discharge_pressure": {
+        "name": "Discharge pressure (PRSd)"
+      },
+      "wssw_eevm_temperature": {
+        "name": "WSSW.EEVm temperature"
+      },
+      "shpv_eevm_temperature": {
+        "name": "SHPV.EEVm temperature"
+      },
+      "shsv_eevs_temperature": {
+        "name": "SHSV.EEVs temperature"
+      },
+      "shpv_eevs_temperature": {
+        "name": "SHPV.EEVs temperature"
+      },
+      "module_bak_0155": {
+        "name": "BAK (0155)"
+      },
+      "module_bak_0156": {
+        "name": "BAK (0156)"
+      },
+      "tafd_temperature": {
+        "name": "TAFD temperature"
+      },
+      "compressor_target_speed": {
+        "name": "Target compressor speed"
+      },
+      "compressor_current_speed": {
+        "name": "Current compressor speed"
+      },
+      "inverter_output_voltage": {
+        "name": "Inverter output voltage"
+      },
+      "inverter_output_current": {
+        "name": "Inverter output current"
+      },
+      "subcooling_temperature": {
+        "name": "Subcooling temperature"
+      },
+      "inverter_information_code": {
+        "name": "Inverter information code"
+      },
+      "inverter_input_current": {
+        "name": "Inverter input current"
+      },
+      "inverter_output_power": {
+        "name": "Inverter output power"
+      },
+      "fan1_target_speed": {
+        "name": "Target fan 1 speed"
+      },
+      "fan1_current_speed": {
+        "name": "Current fan 1 speed"
+      },
+      "fan2_target_speed": {
+        "name": "Target fan 2 speed"
+      },
+      "fan2_current_speed": {
+        "name": "Current fan 2 speed"
+      },
+      "module_bak_0164": {
+        "name": "BAK (0164)"
+      },
+      "module_bak_0165": {
+        "name": "BAK (0165)"
+      },
+      "trf_gas_temperature": {
+        "name": "TRF gas temperature"
+      },
+      "trf_liquid_temperature": {
+        "name": "TRF liquid temperature"
+      },
+      "inlet_water_temperature": {
+        "name": "Inlet water temperature (TWW1)"
+      },
+      "outlet_water_temperature_1": {
+        "name": "Outlet water temperature 1"
+      },
+      "outlet_water_temperature_2": {
+        "name": "Outlet water temperature 2"
+      },
+      "module_ambient_temperature": {
+        "name": "Module ambient temperature (TA)"
+      },
+      "circulation_pump_target_speed": {
+        "name": "Target circulation pump speed"
+      },
+      "water_flow_rate": {
+        "name": "Water flow rate"
+      },
+      "circulation_pump_output_pwm": {
+        "name": "Circulation pump output PWM"
+      },
+      "circulation_pump_input_pwm": {
+        "name": "Circulation pump input PWM"
+      },
+      "circulation_pump_error_code": {
+        "name": "Circulation pump error code"
+      },
+      "ablt_calib": {
+        "name": "ABLT.CALIB"
+      },
+      "ablt_cur": {
+        "name": "ABLT.CUR"
+      },
+      "circulation_pump_flow_power": {
+        "name": "PUMPf.CUR flow power"
+      }
     }
   }
 }

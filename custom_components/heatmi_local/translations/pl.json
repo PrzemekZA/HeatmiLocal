@@ -52,6 +52,212 @@
           "off": "Wyłączona"
         }
       }
+    },
+    "binary_sensor": {
+      "zone1_heating_active": {
+        "name": "Aktywność grzania strefy 1"
+      },
+      "zone2_heating_active": {
+        "name": "Aktywność grzania strefy 2"
+      },
+      "dhw_heating_active": {
+        "name": "Aktywność grzania CWU"
+      }
+    },
+    "sensor": {
+      "dhw_temperature": {
+        "name": "Temperatura CWU"
+      },
+      "zone1_heating_emitter_type": {
+        "name": "Typ odbiornika ciepła strefy 1",
+        "state": {
+          "radiator": "Grzejnik",
+          "convector": "Konwektor",
+          "floor_heating": "Ogrzewanie podłogowe"
+        }
+      },
+      "zone2_heating_emitter_type": {
+        "name": "Typ odbiornika ciepła strefy 2",
+        "state": {
+          "radiator": "Grzejnik",
+          "convector": "Konwektor",
+          "floor_heating": "Ogrzewanie podłogowe"
+        }
+      },
+      "room_temperature": {
+        "name": "Temperatura pokojowa"
+      },
+      "outdoor_temperature": {
+        "name": "Temperatura zewnętrzna"
+      },
+      "system_dhw_temperature": {
+        "name": "Temperatura CWU (T5)"
+      },
+      "outlet_water_temperature": {
+        "name": "Temperatura wody na zasilaniu (TWout2)"
+      },
+      "s3v1_output": {
+        "name": "Wyjście S3V1",
+        "state": {
+          "on": "Włączone",
+          "off": "Wyłączone"
+        }
+      },
+      "s3v2_output": {
+        "name": "Wyjście S3V2",
+        "state": {
+          "on": "Włączone",
+          "off": "Wyłączone"
+        }
+      },
+      "s3v3_output": {
+        "name": "Wyjście S3V3",
+        "state": {
+          "on": "Włączone",
+          "off": "Wyłączone"
+        }
+      },
+      "module_bak_0145": {
+        "name": "BAK (0145)"
+      },
+      "main_expansion_valve_position": {
+        "name": "Pozycja głównego zaworu rozprężnego"
+      },
+      "secondary_expansion_valve_position": {
+        "name": "Pozycja dodatkowego zaworu rozprężnego"
+      },
+      "heat_exchanger_fin_temperature": {
+        "name": "Temperatura lameli wymiennika (TF)"
+      },
+      "discharge_temperature": {
+        "name": "Temperatura tłoczenia (TD)"
+      },
+      "suction_temperature": {
+        "name": "Temperatura ssania (TS)"
+      },
+      "tv_temperature": {
+        "name": "Temperatura TV"
+      },
+      "module_bak_014c": {
+        "name": "BAK (014C)"
+      },
+      "tes_temperature": {
+        "name": "Temperatura TES"
+      },
+      "tcs_temperature": {
+        "name": "Temperatura TCS"
+      },
+      "suction_pressure": {
+        "name": "Ciśnienie ssania"
+      },
+      "discharge_pressure": {
+        "name": "Ciśnienie tłoczenia (PRSd)"
+      },
+      "wssw_eevm_temperature": {
+        "name": "Temperatura WSSW.EEVm"
+      },
+      "shpv_eevm_temperature": {
+        "name": "Temperatura SHPV.EEVm"
+      },
+      "shsv_eevs_temperature": {
+        "name": "Temperatura SHSV.EEVs"
+      },
+      "shpv_eevs_temperature": {
+        "name": "Temperatura SHPV.EEVs"
+      },
+      "module_bak_0155": {
+        "name": "BAK (0155)"
+      },
+      "module_bak_0156": {
+        "name": "BAK (0156)"
+      },
+      "tafd_temperature": {
+        "name": "Temperatura TAFD"
+      },
+      "compressor_target_speed": {
+        "name": "Zadana prędkość sprężarki"
+      },
+      "compressor_current_speed": {
+        "name": "Aktualna prędkość sprężarki"
+      },
+      "inverter_output_voltage": {
+        "name": "Napięcie wyjściowe falownika"
+      },
+      "inverter_output_current": {
+        "name": "Prąd wyjściowy falownika"
+      },
+      "subcooling_temperature": {
+        "name": "Temperatura przechłodzenia"
+      },
+      "inverter_information_code": {
+        "name": "Kod informacyjny falownika"
+      },
+      "inverter_input_current": {
+        "name": "Prąd wejściowy falownika"
+      },
+      "inverter_output_power": {
+        "name": "Moc wyjściowa falownika"
+      },
+      "fan1_target_speed": {
+        "name": "Zadana prędkość wentylatora 1"
+      },
+      "fan1_current_speed": {
+        "name": "Aktualna prędkość wentylatora 1"
+      },
+      "fan2_target_speed": {
+        "name": "Zadana prędkość wentylatora 2"
+      },
+      "fan2_current_speed": {
+        "name": "Aktualna prędkość wentylatora 2"
+      },
+      "module_bak_0164": {
+        "name": "BAK (0164)"
+      },
+      "module_bak_0165": {
+        "name": "BAK (0165)"
+      },
+      "trf_gas_temperature": {
+        "name": "Temperatura gazu TRF"
+      },
+      "trf_liquid_temperature": {
+        "name": "Temperatura cieczy TRF"
+      },
+      "inlet_water_temperature": {
+        "name": "Temperatura wody na wejściu (TWW1)"
+      },
+      "outlet_water_temperature_1": {
+        "name": "Temperatura wody na wyjściu 1"
+      },
+      "outlet_water_temperature_2": {
+        "name": "Temperatura wody na wyjściu 2"
+      },
+      "module_ambient_temperature": {
+        "name": "Temperatura otoczenia modułu (TA)"
+      },
+      "circulation_pump_target_speed": {
+        "name": "Zadana prędkość pompy obiegowej"
+      },
+      "water_flow_rate": {
+        "name": "Przepływ wody"
+      },
+      "circulation_pump_output_pwm": {
+        "name": "Sygnał wyjściowy PWM pompy"
+      },
+      "circulation_pump_input_pwm": {
+        "name": "Sygnał wejściowy PWM pompy"
+      },
+      "circulation_pump_error_code": {
+        "name": "Kod błędu pompy obiegowej"
+      },
+      "ablt_calib": {
+        "name": "ABLT.CALIB"
+      },
+      "ablt_cur": {
+        "name": "ABLT.CUR"
+      },
+      "circulation_pump_flow_power": {
+        "name": "PUMPf.CUR przepływ power"
+      }
     }
   }
 }
