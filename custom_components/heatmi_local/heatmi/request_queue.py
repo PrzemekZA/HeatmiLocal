@@ -325,6 +325,7 @@ class HeatmiRequestQueue:
 
         Requests with the same non-empty key share one execution.
         The key remains registered until execution finishes.
+        Pending requests inherit the highest priority of their callers.
 
         The timeout applies to execution, not time spent waiting
         in the queue.
@@ -378,6 +379,11 @@ class HeatmiRequestQueue:
             if existing is not None:
 
                 self._deduplicated += 1
+
+                # Promote pending requests without interrupting active work.
+                if existing is not self._active_request and priority < existing.priority:
+                    existing.priority = int(priority)
+                    heapq.heapify(self._pending)
 
                 # Each caller receives its own protected future.
                 return asyncio.shield(existing.future)
