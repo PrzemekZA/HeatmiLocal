@@ -177,7 +177,7 @@ class HeatmiClient:
 
             try:
 
-                await self.read_parameter_group(index, Priority.EXTERNAL_CHANGE)
+                await self.read_parameter_group(index, Priority.EXTERNAL_CHANGE, require_fresh=True)
 
             except Exception:
 
@@ -397,7 +397,7 @@ class HeatmiClient:
     # Public read operations
     # ------------------------------------------------------------------
 
-    async def _read(self, section, operation, priority):
+    async def _read(self, section, operation, priority, *, require_fresh: bool = False):
 
         if not self.state.is_connected or self._lost.is_set():
 
@@ -419,7 +419,7 @@ class HeatmiClient:
 
                 raise
 
-        return await self.queue.execute(section, run, priority, key=section)
+        return await self.queue.execute(section, run, priority, key=section, require_fresh=require_fresh)
 
     async def read_system_status(self, priority=Priority.MANUAL_REFRESH):
 
@@ -437,12 +437,13 @@ class HeatmiClient:
             priority,
         )
 
-    async def read_parameter_group(self, index, priority=Priority.MANUAL_REFRESH):
+    async def read_parameter_group(self, index, priority=Priority.MANUAL_REFRESH, *, require_fresh: bool = False):
 
         return await self._read(
             self.state.parameter_group_section(index),
             lambda: self._group(index),
             priority,
+            require_fresh=require_fresh,
         )
 
     # ------------------------------------------------------------------

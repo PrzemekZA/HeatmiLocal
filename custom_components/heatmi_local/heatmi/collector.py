@@ -1,4 +1,3 @@
-
 """Collector for multi-page Heatmi heat pump responses."""
 
 import asyncio
@@ -184,6 +183,45 @@ class HeatPumpResponseCollector:
         if total_pages == 0 or page_index >= total_pages:
             return
 
+        responses = self._transactions.setdefault(transaction_id, {})
+        pages = responses.setdefault(response_type, {})
+
+        # The first accepted page establishes the expected page count
+        # for this transaction and response type.
+        if pages:
+            expected_total_pages = next(iter(pages.values())).total_pages
+
+            if total_pages != expected_total_pages:
+                _LOGGER.warning(
+                    "Ignoring inconsistent response page: "
+                    "transaction %08X, type 0x%02X, page %d, "
+                    "expected total %d, received total %d, DPS %d",
+                    transaction_id,
+                    response_type,
+                    page_index,
+                    expected_total_pages,
+                    total_pages,
+                    dps_id,
+                )
+
+                return
+
+        existing_page = pages.get(page_index)
+
+        # Identical pages may be delivered through different DPS IDs.
+        # Preserve the original page and avoid redundant notifications.
+        if existing_page is not None and existing_page.data == data:
+            _LOGGER.debug(
+                "Ignoring duplicate page: transaction %08X, "
+                "type 0x%02X, page %d, DPS %d",
+                transaction_id,
+                response_type,
+                page_index,
+                dps_id,
+            )
+
+            return
+
         page = HeatPumpResponsePage(
             dps_id=dps_id,
             transaction_id=transaction_id,
@@ -194,11 +232,10 @@ class HeatPumpResponseCollector:
             data=bytes(data),
         )
 
-        responses = self._transactions.setdefault(transaction_id, {})
-        pages = responses.setdefault(response_type, {})
-
         was_completed = self._is_complete(pages)
 
+        # Changed duplicate pages are accepted when their page count
+        # is consistent with the previously collected response.
         pages[page_index] = page
 
         response_completed = not was_completed and self._is_complete(pages)
@@ -335,20 +372,27 @@ class HeatPumpResponseCollector:
                 while not self.are_responses_complete(transaction_id, types):
                     waiter = loop.create_future()
 
-                    self._waiters.setdefault(transaction_id, []).append(waiter)
+                    waiters = self._waiters.setdefault(transaction_id, [])
+                    waiters.append(waiter)
 
                     try:
                         await waiter
 
+                        # The transaction may have been removed after
+                        # notification but before this task resumed.
+                        if self._waiters.get(transaction_id) is not waiters:
+                            raise HeatPumpCollectorError(
+                                f"Transaction {transaction_id:08X} removed."
+                            )
+
                     finally:
-                        waiters = self._waiters.get(transaction_id)
+                        if waiter in waiters:
+                            waiters.remove(waiter)
 
-                        if waiters is not None:
-                            if waiter in waiters:
-                                waiters.remove(waiter)
-
-                            if not waiters:
-                                self._waiters.pop(transaction_id, None)
+                        # Never remove the waiter list belonging to
+                        # a newly created transaction with the same ID.
+                        if not waiters and self._waiters.get(transaction_id) is waiters:
+                            self._waiters.pop(transaction_id, None)
 
         except TimeoutError as error:
             missing_types = tuple(

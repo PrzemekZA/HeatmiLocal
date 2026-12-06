@@ -102,6 +102,9 @@ class HeatmiRequestQueue:
     Pending control requests are cancelled when all their waiters
     are cancelled. Active control requests continue execution.
 
+    Fresh requests may schedule one additional pending operation
+    when an operation with the same key is already active.
+
     All methods must be used from the same asyncio event loop.
     """
 
@@ -215,13 +218,31 @@ class HeatmiRequestQueue:
             self._idle_event.clear()
 
     def _remove_key(self, request: _QueuedRequest) -> None:
+        """Remove a key without affecting a newer pending request."""
 
         if request.key is None:
             return
 
         existing = self._requests_by_key.get(request.key)
 
-        if existing is request:
+        if existing is not request:
+            return
+
+        active = self._active_request
+
+        # A pending fresh request may be removed while an older
+        # operation with the same key is still executing.
+        if (
+            active is not None
+            and active is not request
+            and active.key == request.key
+            and not active.future.done()
+        ):
+
+            self._requests_by_key[request.key] = active
+
+        else:
+
             del self._requests_by_key[request.key]
 
     def _cancel_request(
@@ -445,12 +466,18 @@ class HeatmiRequestQueue:
         *,
         key: str | None = None,
         timeout: float | None = None,
+        require_fresh: bool = False,
     ) -> asyncio.Future[T]:
         """Submit an operation and return its result future.
 
-        Requests with the same non-empty key share one execution.
-        The key remains registered until execution finishes.
-        Pending requests inherit the highest priority of their callers.
+        Requests with the same non-empty key normally share one
+        execution.
+
+        When require_fresh is True, an active operation cannot be
+        reused. A new pending operation is created instead.
+
+        Existing pending operations are always preferred for
+        deduplication and inherit the highest priority of their callers.
 
         Pending control requests are cancelled when all waiters
         are cancelled. Other requests continue execution.
@@ -500,6 +527,10 @@ class HeatmiRequestQueue:
                     "Request timeout must be finite and positive."
                 )
 
+        if not isinstance(require_fresh, bool):
+
+            raise TypeError("require_fresh must be a boolean.")
+
         if key is not None:
 
             existing = self._requests_by_key.get(key)
@@ -516,6 +547,15 @@ class HeatmiRequestQueue:
                         f"Control request has no remaining waiters: {existing.name}",
                     )
 
+                    existing = self._requests_by_key.get(key)
+
+            if existing is not None:
+
+                if require_fresh and existing is self._active_request:
+
+                    # The active operation may have started before
+                    # the external change occurred.
+                    # Schedule one additional operation.
                     existing = None
 
             if existing is not None:
@@ -551,6 +591,9 @@ class HeatmiRequestQueue:
         heapq.heappush(self._pending, request)
 
         if key is not None:
+
+            # Prefer the pending request for subsequent callers.
+            # An older active request retains its own future.
             self._requests_by_key[key] = request
 
         self._submitted += 1
@@ -569,6 +612,7 @@ class HeatmiRequestQueue:
         *,
         key: str | None = None,
         timeout: float | None = None,
+        require_fresh: bool = False,
     ) -> T:
         """Submit an operation and wait for its result."""
 
@@ -578,6 +622,7 @@ class HeatmiRequestQueue:
             priority,
             key=key,
             timeout=timeout,
+            require_fresh=require_fresh,
         )
 
     def contains_key(self, key: str) -> bool:
