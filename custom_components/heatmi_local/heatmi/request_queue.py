@@ -54,19 +54,18 @@ class _QueuedRequest:
 
     name: str = field(compare=False)
 
-    operation: Callable[[], Awaitable[Any]] = field(
-        compare=False
-    )
+    operation: Callable[[], Awaitable[Any]] = field(compare=False)
 
     future: asyncio.Future[Any] = field(compare=False)
 
-    key: str | None = field(
-        default=None,
-        compare=False,
-    )
+    key: str | None = field(default=None, compare=False)
 
-    timeout: float | None = field(
-        default=None,
+    timeout: float | None = field(default=None, compare=False)
+
+    cancel_if_unobserved: bool = field(default=False, compare=False)
+
+    waiters: set[asyncio.Future[Any]] = field(
+        default_factory=set,
         compare=False,
     )
 
@@ -100,6 +99,9 @@ class HeatmiRequestQueue:
     Operations with the same priority are executed in FIFO order.
     Running operations are not interrupted by higher priorities.
 
+    Pending control requests are cancelled when all their waiters
+    are cancelled. Active control requests continue execution.
+
     All methods must be used from the same asyncio event loop.
     """
 
@@ -107,9 +109,7 @@ class HeatmiRequestQueue:
 
         self._pending: list[_QueuedRequest] = []
 
-        self._requests_by_key: dict[
-            str, _QueuedRequest
-        ] = {}
+        self._requests_by_key: dict[str, _QueuedRequest] = {}
 
         self._sequence = itertools.count()
 
@@ -211,7 +211,6 @@ class HeatmiRequestQueue:
 
         if self.is_idle:
             self._idle_event.set()
-
         else:
             self._idle_event.clear()
 
@@ -242,6 +241,88 @@ class HeatmiRequestQueue:
             HeatmiRequestCancelledError(reason)
         )
 
+    @staticmethod
+    def _is_unobserved_control(request: _QueuedRequest) -> bool:
+        """Return whether a pending control has no remaining waiters."""
+
+        return (
+            request.cancel_if_unobserved
+            and not any(
+                not waiter.done()
+                for waiter in request.waiters
+            )
+        )
+
+    def _remove_pending_request(
+        self,
+        request: _QueuedRequest,
+        reason: str,
+    ) -> bool:
+        """Remove a pending request without interrupting active work."""
+
+        if request is self._active_request:
+            return False
+
+        if not any(item is request for item in self._pending):
+            return False
+
+        self._pending = [
+            item
+            for item in self._pending
+            if item is not request
+        ]
+
+        heapq.heapify(self._pending)
+
+        self._cancel_request(request, reason)
+
+        self._update_idle_event()
+
+        return True
+
+    def _on_waiter_done(
+        self,
+        request: _QueuedRequest,
+        waiter: asyncio.Future[Any],
+    ) -> None:
+        """Handle completion or cancellation of a request waiter."""
+
+        request.waiters.discard(waiter)
+
+        self._observe_future(waiter)
+
+        if not waiter.cancelled():
+            return
+
+        if request.future.done():
+            return
+
+        if request is self._active_request:
+            return
+
+        if self._is_unobserved_control(request):
+
+            self._remove_pending_request(
+                request,
+                f"Control request has no remaining waiters: {request.name}",
+            )
+
+    def _create_waiter(
+        self,
+        request: _QueuedRequest,
+    ) -> asyncio.Future[Any]:
+        """Create an independently cancellable request waiter."""
+
+        waiter = asyncio.shield(request.future)
+
+        request.waiters.add(waiter)
+
+        waiter.add_done_callback(
+            lambda future: self._on_waiter_done(request, future)
+        )
+
+        return waiter
+
     async def start(self) -> None:
         """Start the request queue worker."""
 
@@ -265,7 +346,11 @@ class HeatmiRequestQueue:
         self,
         reason: str = "Request queue stopped.",
     ) -> None:
-        """Stop the worker and cancel all outstanding requests."""
+        """Stop the worker and cancel all outstanding requests.
+
+        Once shutdown begins, caller cancellation is deferred until
+        the worker has finished and the queue has been cleaned up.
+        """
 
         if asyncio.current_task() is self._worker_task:
 
@@ -281,42 +366,82 @@ class HeatmiRequestQueue:
 
             worker = self._worker_task
 
-            if worker is not None:
+            caller_cancelled = None
+            worker_error = None
 
-                if not worker.done():
-                    worker.cancel()
+            try:
 
-                try:
-                    await worker
+                if worker is not None:
 
-                except asyncio.CancelledError:
-                    pass
+                    if not worker.done():
+                        worker.cancel()
 
-                finally:
-                    self._worker_task = None
+                    # Collect worker cancellation as a result rather
+                    # than confusing it with cancellation of stop().
+                    completion = asyncio.gather(
+                        worker,
+                        return_exceptions=True,
+                    )
 
-            if self._active_request is not None:
+                    # Protect worker cleanup from further cancellation.
+                    while not completion.done():
 
-                self._cancel_request(
-                    self._active_request,
-                    reason,
-                )
+                        try:
 
-                self._active_request = None
+                            await asyncio.shield(completion)
 
-            self._requests_by_key.clear()
+                        except asyncio.CancelledError as error:
 
-            self._wake_event.clear()
+                            caller_cancelled = error
 
-            self._update_idle_event()
+                    result = completion.result()[0]
+
+                    if (
+                        isinstance(result, BaseException)
+                        and not isinstance(result, asyncio.CancelledError)
+                    ):
+
+                        worker_error = result
+
+            finally:
+
+                self._worker_task = None
+
+                if self._active_request is not None:
+
+                    self._cancel_request(
+                        self._active_request,
+                        reason,
+                    )
+
+                    self._active_request = None
+
+                self._requests_by_key.clear()
+
+                self._wake_event.clear()
+
+                self._update_idle_event()
+
+            # Propagate cancellation only after completing shutdown.
+            if caller_cancelled is not None:
+
+                if worker_error is not None:
+
+                    _LOGGER.error(
+                        "Request queue worker failed during shutdown.",
+                        exc_info=worker_error,
+                    )
+
+                raise caller_cancelled
+
+            if worker_error is not None:
+                raise worker_error
 
     def submit(
         self,
         name: str,
         operation: Callable[[], Awaitable[T]],
-        priority: HeatmiRequestPriority = (
-            HeatmiRequestPriority.BACKGROUND
-        ),
+        priority: HeatmiRequestPriority = HeatmiRequestPriority.BACKGROUND,
         *,
         key: str | None = None,
         timeout: float | None = None,
@@ -326,6 +451,9 @@ class HeatmiRequestQueue:
         Requests with the same non-empty key share one execution.
         The key remains registered until execution finishes.
         Pending requests inherit the highest priority of their callers.
+
+        Pending control requests are cancelled when all waiters
+        are cancelled. Other requests continue execution.
 
         The timeout applies to execution, not time spent waiting
         in the queue.
@@ -378,6 +506,20 @@ class HeatmiRequestQueue:
 
             if existing is not None:
 
+                if (
+                    existing is not self._active_request
+                    and self._is_unobserved_control(existing)
+                ):
+
+                    self._remove_pending_request(
+                        existing,
+                        f"Control request has no remaining waiters: {existing.name}",
+                    )
+
+                    existing = None
+
+            if existing is not None:
+
                 self._deduplicated += 1
 
                 # Promote pending requests without interrupting active work.
@@ -385,8 +527,7 @@ class HeatmiRequestQueue:
                     existing.priority = int(priority)
                     heapq.heapify(self._pending)
 
-                # Each caller receives its own protected future.
-                return asyncio.shield(existing.future)
+                return self._create_waiter(existing)
 
         loop = asyncio.get_running_loop()
 
@@ -402,7 +543,10 @@ class HeatmiRequestQueue:
             future=future,
             key=key,
             timeout=timeout,
+            cancel_if_unobserved=priority == HeatmiRequestPriority.CONTROL,
         )
+
+        waiter = self._create_waiter(request)
 
         heapq.heappush(self._pending, request)
 
@@ -415,15 +559,13 @@ class HeatmiRequestQueue:
 
         self._wake_event.set()
 
-        return asyncio.shield(future)
+        return waiter
 
     async def execute(
         self,
         name: str,
         operation: Callable[[], Awaitable[T]],
-        priority: HeatmiRequestPriority = (
-            HeatmiRequestPriority.BACKGROUND
-        ),
+        priority: HeatmiRequestPriority = HeatmiRequestPriority.BACKGROUND,
         *,
         key: str | None = None,
         timeout: float | None = None,
@@ -473,22 +615,7 @@ class HeatmiRequestQueue:
         if request is None:
             return False
 
-        if request is self._active_request:
-            return False
-
-        self._pending = [
-            item
-            for item in self._pending
-            if item is not request
-        ]
-
-        heapq.heapify(self._pending)
-
-        self._cancel_request(request, reason)
-
-        self._update_idle_event()
-
-        return True
+        return self._remove_pending_request(request, reason)
 
     async def wait_idle(
         self,
@@ -526,9 +653,7 @@ class HeatmiRequestQueue:
 
             else:
 
-                timeout_context = asyncio.timeout(
-                    request.timeout
-                )
+                timeout_context = asyncio.timeout(request.timeout)
 
                 try:
 
@@ -612,6 +737,19 @@ class HeatmiRequestQueue:
                     continue
 
                 request = heapq.heappop(self._pending)
+
+                # A waiter cancellation callback may not have run yet.
+                # Check the waiter state before starting a control request.
+                if self._is_unobserved_control(request):
+
+                    self._cancel_request(
+                        request,
+                        f"Control request has no remaining waiters: {request.name}",
+                    )
+
+                    self._update_idle_event()
+
+                    continue
 
                 self._active_request = request
 
