@@ -1,3 +1,4 @@
+
 """Base entity for Heatmi configuration parameters."""
 
 from homeassistant.config_entries import ConfigEntry
@@ -9,7 +10,6 @@ from .entity import HeatmiEntity
 from .heatmi.decoders.configuration import (
     HeatPumpConfigurationParameter,
 )
-
 from .heatmi.parameter_write_policy import HeatmiParameterWritePolicy
 
 
@@ -17,6 +17,7 @@ class HeatmiConfigurationEntity(HeatmiEntity):
     """Common base class for Heatmi configuration entities."""
 
     _attr_entity_registry_enabled_default = True
+    _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(
         self,
@@ -35,9 +36,6 @@ class HeatmiConfigurationEntity(HeatmiEntity):
         self.parameter_name = parameter.name
         self.parameter_data_type = parameter.data_type
 
-        self._attr_entity_category = (
-            EntityCategory.CONFIG if self.write_supported else EntityCategory.DIAGNOSTIC
-        )
         self._attr_translation_key = None
 
         self._attr_name = (

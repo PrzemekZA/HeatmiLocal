@@ -128,7 +128,23 @@ async def test_hidden_group(hass, device_data, runtime_mocks):
 async def test_registration(hass, curve_entry):
     registry = er.async_get(hass)
     ids = get_registered_ids(hass, curve_entry)
-    assert len(ids) == 46
+    assert len(ids) == 73
+    entries = er.async_entries_for_config_entry(registry, curve_entry.entry_id)
+    assert len(entries) == 73
+    assert len({entity.unique_id for entity in entries}) == 73
+    assert sum(entity.entity_id.startswith("sensor.") for entity in entries) == 65
+    assert sum(entity.entity_id.startswith("select.") for entity in entries) == 2
+    for parameter in parameters():
+        key = f"config_{parameter.id:04X}"
+        sensor = get_entity_id(hass, curve_entry, "sensor", key)
+        select = get_entity_id(hass, curve_entry, "select", key)
+        if parameter.id in (0x01B5, 0x01B7):
+            assert sensor is None
+            assert select is not None
+        else:
+            assert sensor is not None
+            assert select is None
+            assert hass.states.get(sensor).state == "0"
     for zone, key in ((1, "config_01B5"), (2, "config_01B7")):
         entity_id = select_id(hass, curve_entry, zone)
         entity = registry.async_get(entity_id)

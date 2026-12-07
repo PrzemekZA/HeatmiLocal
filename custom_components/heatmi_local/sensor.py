@@ -9,12 +9,18 @@ from homeassistant.components.sensor import (
 from homeassistant.const import UnitOfTemperature
 from homeassistant.core import callback
 
+from .configuration_enum import (
+    get_configuration_enum_name,
+    get_configuration_enum_options,
+)
+from .configuration_sensor import HeatmiConfigurationSensor
 from .entity import HeatmiEntity
 from .heatmi.decoders.basic import HeatingEmitterType
 from .heatmi.decoders.system_status import (
     HeatPumpStatusParameter,
     HeatPumpSystemStatusDecoder,
 )
+from .heatmi.parameter_write_policy import HeatmiParameterWritePolicy
 from .module_status_sensor import HeatmiModuleStatusSensor
 from .sensor_descriptions import SYSTEM_STATUS_DESCRIPTIONS
 
@@ -92,6 +98,33 @@ async def async_setup_entry(hass, entry, async_add_entities):
                     continue
 
                 entities.append(HeatmiModuleStatusSensor(coordinator, entry, parameter))
+                added_sensors.add(entity_key)
+
+        state = coordinator.state
+
+        for group in state.get_visible_parameter_groups():
+
+            for parameter in state.get_visible_parameters(group.index):
+
+                entity_key = f"config_{parameter.id:04X}"
+
+                if entity_key in added_sensors:
+                    continue
+
+                if HeatmiParameterWritePolicy.is_supported(parameter.id):
+                    continue
+
+                if not parameter.has_value:
+                    continue
+
+                if parameter.is_enum:
+
+                    options = get_configuration_enum_options(state, parameter)
+
+                    if get_configuration_enum_name(options, parameter.raw_value) is None:
+                        continue
+
+                entities.append(HeatmiConfigurationSensor(coordinator, entry, parameter))
                 added_sensors.add(entity_key)
 
         if entities:
