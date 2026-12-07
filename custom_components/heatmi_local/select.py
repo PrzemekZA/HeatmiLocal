@@ -88,7 +88,7 @@ class HeatmiConfigurationSelect(HeatmiConfigurationEntity, SelectEntity):
         """Initialize a translated configuration select."""
         super().__init__(coordinator, entry, parameter)
         self._attr_translation_key = f"config_{parameter.id:04x}"
-        self._attr_name = None
+        del self._attr_name
 
     @property
     def parameter(self) -> HeatPumpConfigurationParameter | None:
