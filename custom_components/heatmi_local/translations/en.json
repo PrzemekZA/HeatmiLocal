@@ -39,10 +39,44 @@
   "entity": {
     "climate": {
       "zone1": {
-        "name": "Heating zone 1"
+        "name": "Heating zone 1",
+        "state_attributes": {
+          "target_water_temperature": {
+            "name": "Target water temperature (°C)"
+          },
+          "heating_active": {
+            "name": "Heating active"
+          },
+          "manual_temperature_available": {
+            "name": "Manual temperature adjustment"
+          },
+          "heating_curve": {
+            "name": "Heating curve"
+          },
+          "preset_mode": {
+            "name": "Heating curve"
+          }
+        }
       },
       "zone2": {
-        "name": "Heating zone 2"
+        "name": "Heating zone 2",
+        "state_attributes": {
+          "target_water_temperature": {
+            "name": "Target water temperature (°C)"
+          },
+          "heating_active": {
+            "name": "Heating active"
+          },
+          "manual_temperature_available": {
+            "name": "Manual temperature adjustment"
+          },
+          "heating_curve": {
+            "name": "Heating curve"
+          },
+          "preset_mode": {
+            "name": "Heating curve"
+          }
+        }
       }
     },
     "water_heater": {
@@ -51,6 +85,17 @@
         "state": {
           "on": "On",
           "off": "Off"
+        },
+        "state_attributes": {
+          "target_water_temperature": {
+            "name": "Target water temperature (°C)"
+          },
+          "heating_active": {
+            "name": "Heating active"
+          },
+          "manual_temperature_available": {
+            "name": "Manual temperature adjustment"
+          }
         }
       }
     },

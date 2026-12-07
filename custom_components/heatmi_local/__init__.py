@@ -16,6 +16,38 @@ _LOGGER = logging.getLogger(__name__)
 PLATFORMS = ("climate", "water_heater", "sensor", "binary_sensor", "select", "button")
 
 
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """Register the thermostat panel and optional dashboard card once per HA process."""
+
+    if "frontend" not in hass.config.components:
+        return True
+
+    url = "/heatmi_local/heatmi-thermostat-card.js"
+    path = Path(__file__).parent / "frontend" / "heatmi-thermostat-card.js"
+    try:
+        from homeassistant.components.frontend import add_extra_js_url
+        from homeassistant.components.http import StaticPathConfig
+        from homeassistant.components.panel_custom import async_register_panel
+
+        await hass.http.async_register_static_paths([StaticPathConfig(url, str(path), False)])
+        add_extra_js_url(hass, url)
+        await async_register_panel(
+            hass,
+            frontend_url_path="heatmi-local",
+            webcomponent_name="heatmi-thermostat-panel",
+            sidebar_title="Heatmi Local",
+            sidebar_icon="mdi:heat-pump",
+            module_url=url,
+            embed_iframe=False,
+            trust_external=False,
+            require_admin=False,
+        )
+    except Exception:
+        _LOGGER.warning("Unable to register Heatmi thermostat frontend.")
+
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up a Heatmi configuration entry."""
 

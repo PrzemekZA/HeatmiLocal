@@ -39,10 +39,44 @@
   "entity": {
     "climate": {
       "zone1": {
-        "name": "Strefa grzewcza 1"
+        "name": "Strefa grzewcza 1",
+        "state_attributes": {
+          "target_water_temperature": {
+            "name": "Temperatura zadana wody (°C)"
+          },
+          "heating_active": {
+            "name": "Aktywność grzania"
+          },
+          "manual_temperature_available": {
+            "name": "Ręczna regulacja temperatury"
+          },
+          "heating_curve": {
+            "name": "Krzywa grzewcza"
+          },
+          "preset_mode": {
+            "name": "Krzywa grzewcza"
+          }
+        }
       },
       "zone2": {
-        "name": "Strefa grzewcza 2"
+        "name": "Strefa grzewcza 2",
+        "state_attributes": {
+          "target_water_temperature": {
+            "name": "Temperatura zadana wody (°C)"
+          },
+          "heating_active": {
+            "name": "Aktywność grzania"
+          },
+          "manual_temperature_available": {
+            "name": "Ręczna regulacja temperatury"
+          },
+          "heating_curve": {
+            "name": "Krzywa grzewcza"
+          },
+          "preset_mode": {
+            "name": "Krzywa grzewcza"
+          }
+        }
       }
     },
     "water_heater": {
@@ -51,6 +85,17 @@
         "state": {
           "on": "Włączona",
           "off": "Wyłączona"
+        },
+        "state_attributes": {
+          "target_water_temperature": {
+            "name": "Temperatura zadana wody (°C)"
+          },
+          "heating_active": {
+            "name": "Aktywność grzania"
+          },
+          "manual_temperature_available": {
+            "name": "Ręczna regulacja temperatury"
+          }
         }
       }
     },

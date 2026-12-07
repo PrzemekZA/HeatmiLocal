@@ -462,6 +462,8 @@ async def test_climate_heating_curve_features(hass, ready_entry):
     state = hass.states.get(entity_id)
 
     assert not state.attributes["supported_features"] & ClimateEntityFeature.TARGET_TEMPERATURE
+    assert state.attributes["target_water_temperature"] == 32
+    assert state.attributes["manual_temperature_available"] is False
     assert state.attributes["supported_features"] & ClimateEntityFeature.TURN_ON
     assert state.attributes["supported_features"] & ClimateEntityFeature.TURN_OFF
 
@@ -549,7 +551,7 @@ async def test_climate_set_temperature(
 
     command.assert_awaited_once_with(zone_number, 35)
 
-    assert entity.target_temperature == 30
+    assert entity._reported_target_temperature == 30
 
 
 async def test_climate_combined_control(
@@ -699,7 +701,7 @@ async def test_dhw_set_temperature(
 
     command.assert_awaited_once_with(55)
 
-    assert dhw_entity.target_temperature == 50
+    assert dhw_entity._reported_target_temperature == 50
 
 
 async def test_dhw_combined_control(
@@ -841,7 +843,7 @@ async def test_climate_control_error(
 
     assert error.value.__cause__ is None
     assert error.value.__suppress_context__
-    assert climate_entity.target_temperature == 30
+    assert climate_entity._reported_target_temperature == 30
 
 
 async def test_dhw_control_error(
@@ -865,7 +867,7 @@ async def test_dhw_control_error(
 
     assert error.value.__cause__ is None
     assert error.value.__suppress_context__
-    assert dhw_entity.target_temperature == 50
+    assert dhw_entity._reported_target_temperature == 50
 
 
 async def test_climate_service_call(

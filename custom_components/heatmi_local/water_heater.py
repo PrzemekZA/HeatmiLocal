@@ -43,7 +43,10 @@ async def async_setup_entry(hass, entry, async_add_entities):
 class HeatmiWaterHeaterEntity(HeatmiEntity, WaterHeaterEntity):
     """Control Heatmi domestic hot water."""
 
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    if hasattr(WaterHeaterEntity, "native_target_temperature"):
+        _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+    else:
+        _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_target_temperature_step = 1.0
 
     _attr_operation_list = [STATE_OFF, STATE_ON]
@@ -87,7 +90,7 @@ class HeatmiWaterHeaterEntity(HeatmiEntity, WaterHeaterEntity):
         return STATE_ON if dhw.enabled else STATE_OFF
 
     @property
-    def current_temperature(self) -> float | None:
+    def _reported_current_temperature(self) -> float | None:
         """Return the current domestic hot water temperature."""
 
         dhw = self.dhw
@@ -95,12 +98,30 @@ class HeatmiWaterHeaterEntity(HeatmiEntity, WaterHeaterEntity):
         return dhw.current_temperature if dhw is not None else None
 
     @property
-    def target_temperature(self) -> float | None:
+    def _reported_target_temperature(self) -> float | None:
         """Return the target domestic hot water temperature."""
 
         dhw = self.dhw
 
         return dhw.target_temperature if dhw is not None else None
+
+    if hasattr(WaterHeaterEntity, "native_target_temperature"):
+        native_current_temperature = _reported_current_temperature
+        native_target_temperature = _reported_target_temperature
+    else:
+        current_temperature = _reported_current_temperature
+        target_temperature = _reported_target_temperature
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        """Expose real DHW heating activity without changing operation modes."""
+        dhw = self.dhw if self.available else None
+        return {
+            "heatmi_thermostat": True,
+            "target_water_temperature": dhw.target_temperature if dhw is not None else None,
+            "heating_active": dhw.heating_active if dhw is not None else None,
+            "manual_temperature_available": dhw is not None and dhw.min_temperature < dhw.max_temperature,
+        }
 
     @property
     def min_temp(self) -> float:
