@@ -1,8 +1,7 @@
 
 """Water heater entity for Heatmi domestic hot water."""
 
-from homeassistant.components.water_heater import WaterHeaterEntity
-from homeassistant.components.water_heater.const import WaterHeaterEntityFeature
+from homeassistant.components.water_heater import WaterHeaterEntity, WaterHeaterEntityFeature
 from homeassistant.const import ATTR_TEMPERATURE, STATE_OFF, STATE_ON, UnitOfTemperature
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError

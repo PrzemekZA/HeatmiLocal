@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from homeassistant.components.climate.const import ClimateEntityFeature, HVACMode
-from homeassistant.components.water_heater.const import WaterHeaterEntityFeature
+from homeassistant.components.water_heater import WaterHeaterEntityFeature
 from homeassistant.const import CONF_NAME
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
