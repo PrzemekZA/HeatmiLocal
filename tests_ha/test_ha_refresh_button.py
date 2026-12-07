@@ -109,10 +109,12 @@ async def test_refresh_error(refresh_button, monkeypatch):
 
     monkeypatch.setattr(refresh_button.coordinator.client, "refresh_all_parameter_groups", refresh)
 
-    with pytest.raises(HomeAssistantError, match="Test refresh failure") as result:
+    with pytest.raises(HomeAssistantError, match="Heatmi operation failed") as result:
         await refresh_button.async_press()
 
-    assert result.value.__cause__ is error
+    assert result.value.__cause__ is None
+    assert result.value.__suppress_context__
+    assert "Test refresh failure" not in str(result.value)
 
     refresh.assert_awaited_once_with()
 

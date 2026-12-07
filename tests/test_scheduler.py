@@ -961,7 +961,7 @@ async def test_failed_refresh_does_not_stop_scheduler():
             HeatmiScheduler.SYSTEM_STATUS
         )
 
-        assert "Simulated failure" in info.last_error
+        assert info.last_error == "Heatmi operation failed."
         assert info.last_attempt is not None
         assert scheduler.is_running
 

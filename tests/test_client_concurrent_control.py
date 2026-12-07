@@ -127,7 +127,7 @@ async def test_confirmation_failure_does_not_block_next_control(heatmi_client_fi
         results = await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), 3)
         assert isinstance(results[0], HeatmiControlConfirmationError)
         assert results[1] is None
-        assert writes == [107, 107, 111]
+        assert writes == [107, 107, 107, 111]
         assert heatmi_client_fixture.state.zone1.data.target_temperature == 30
         assert heatmi_client_fixture.state.dhw.data.target_temperature == 50
     finally:

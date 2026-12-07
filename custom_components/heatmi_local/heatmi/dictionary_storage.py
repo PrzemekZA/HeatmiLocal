@@ -80,9 +80,7 @@ class HeatmiJsonDictionaryStorage:
 
         if not dictionary.matches_device(self._device_id):
             raise HeatmiDictionaryDeviceMismatchError(
-                "Dictionary belongs to another device. "
-                f"Expected: {self._device_id}, "
-                f"received: {dictionary.device_id}."
+                "Dictionary belongs to another device."
             )
 
     def _read_dictionary(self, path: Path) -> HeatmiDictionary:
@@ -106,10 +104,7 @@ class HeatmiJsonDictionaryStorage:
 
         os.replace(path, corrupted_path)
 
-        _LOGGER.warning(
-            "Corrupted dictionary preserved: %s",
-            corrupted_path,
-        )
+        _LOGGER.warning("Corrupted dictionary preserved.")
 
         return corrupted_path
 
@@ -183,9 +178,8 @@ class HeatmiJsonDictionaryStorage:
 
             except (HeatmiDictionaryError, UnicodeError) as error:
                 _LOGGER.warning(
-                    "Cannot decode dictionary %s: %s",
-                    self._file_path,
-                    error,
+                    "Cannot decode dictionary (%s).",
+                    type(error).__name__,
                 )
 
                 self._preserve_corrupted_file(self._file_path)
@@ -205,9 +199,8 @@ class HeatmiJsonDictionaryStorage:
 
             except (HeatmiDictionaryError, UnicodeError) as error:
                 _LOGGER.warning(
-                    "Cannot decode backup dictionary %s: %s",
-                    self.backup_path,
-                    error,
+                    "Cannot decode backup dictionary (%s).",
+                    type(error).__name__,
                 )
 
                 self._preserve_corrupted_file(self.backup_path)
@@ -218,10 +211,7 @@ class HeatmiJsonDictionaryStorage:
                     self._file_path,
                 )
 
-                _LOGGER.info(
-                    "Dictionary restored from backup: %s",
-                    self._file_path,
-                )
+                _LOGGER.info("Dictionary restored from backup.")
 
                 return dictionary
 
@@ -283,7 +273,7 @@ class HeatmiJsonDictionaryStorage:
             try:
                 await task
             except Exception:
-                _LOGGER.exception(
+                _LOGGER.error(
                     "Dictionary I/O failed during cancellation."
                 )
 
@@ -297,10 +287,10 @@ class HeatmiJsonDictionaryStorage:
             try:
                 return await self._run_io(self._load_sync)
 
-            except OSError as error:
+            except OSError:
                 raise HeatmiDictionaryStorageError(
-                    f"Cannot load dictionary: {self._file_path}"
-                ) from error
+                    "Cannot load dictionary."
+                ) from None
 
     async def save(self, dictionary: HeatmiDictionary) -> None:
         """Validate and atomically save the dictionary."""
@@ -317,9 +307,9 @@ class HeatmiJsonDictionaryStorage:
             try:
                 await self._run_io(self._save_sync, content)
 
-            except OSError as error:
+            except OSError:
                 raise HeatmiDictionaryStorageError(
-                    f"Cannot save dictionary: {self._file_path}"
-                ) from error
+                    "Cannot save dictionary."
+                ) from None
 
             dictionary.updated_at = snapshot.updated_at

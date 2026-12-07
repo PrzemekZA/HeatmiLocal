@@ -1,0 +1,4 @@
+# Resolve a fixture release compatible with the exact production HA version.
+homeassistant==2026.1.0
+pytest-homeassistant-custom-component>=0.13.303,<0.13.308
+ruff

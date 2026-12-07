@@ -22,6 +22,7 @@ from .const import (
 )
 from .heatmi.decoders.basic import HeatPumpBasicDecoder
 from .heatmi.device import TuyaDevice33, TuyaDeviceError
+from .heatmi.exceptions import HeatmiAuthenticationError, HeatmiUnsupportedDeviceError
 from .validation import is_valid_device_id
 
 _LOGGER = logging.getLogger(__name__)
@@ -51,17 +52,27 @@ async def validate_connection(data: dict) -> None:
 
     loop = asyncio.get_running_loop()
     result = loop.create_future()
+    zone1_seen = False
+    dhw_seen = False
 
     @callback
     def on_dps(response):
+        nonlocal zone1_seen, dhw_seen
         if result.done():
+            return
+
+        rejection = getattr(device, "query_rejection", None)
+        if isinstance(rejection, HeatmiAuthenticationError):
+            result.set_result("authentication_failed")
             return
 
         try:
             basic = HeatPumpBasicDecoder.decode_dps(response)
 
-            if basic.zone1 is not None and basic.dhw is not None:
-                result.set_result(True)
+            zone1_seen = zone1_seen or basic.zone1 is not None
+            dhw_seen = dhw_seen or basic.dhw is not None
+            if zone1_seen and dhw_seen:
+                result.set_result("valid")
 
         except (ValueError, TypeError):
             return
@@ -69,7 +80,12 @@ async def validate_connection(data: dict) -> None:
     @callback
     def on_error(error):
         if not result.done():
-            result.set_result(False)
+            if isinstance(error, HeatmiAuthenticationError):
+                result.set_result("authentication_failed")
+            elif isinstance(error, HeatmiUnsupportedDeviceError):
+                result.set_result("unsupported_device")
+            else:
+                result.set_result("cannot_connect")
 
     device.add_dps_callback(on_dps)
     device.add_error_callback(on_error)
@@ -80,17 +96,24 @@ async def validate_connection(data: dict) -> None:
             await device.start_communication()
             await device.get_dps()
 
-        except (TuyaDeviceError, OSError, TimeoutError) as error:
-            raise HeatmiCannotConnectError from error
+        except (TuyaDeviceError, OSError, TimeoutError):
+            raise HeatmiCannotConnectError from None
 
         try:
             async with asyncio.timeout(VALIDATION_TIMEOUT):
-                valid = await result
+                outcome = await result
 
-        except TimeoutError as error:
-            raise HeatmiInvalidResponseError from error
+        except TimeoutError:
+            rejection = getattr(device, "query_rejection", None)
+            if isinstance(rejection, HeatmiUnsupportedDeviceError) and not zone1_seen and not dhw_seen:
+                raise HeatmiUnsupportedDeviceError("Unsupported Heatmi device response.") from None
+            raise HeatmiInvalidResponseError from None
 
-        if not valid:
+        if outcome == "authentication_failed":
+            raise HeatmiAuthenticationError("Device identity mismatch.")
+        if outcome == "unsupported_device":
+            raise HeatmiUnsupportedDeviceError("Unsupported Heatmi device response.")
+        if outcome != "valid":
             raise HeatmiCannotConnectError
 
     finally:
@@ -181,6 +204,12 @@ class HeatmiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
                 try:
                     await validate_connection(data)
+
+                except HeatmiAuthenticationError:
+                    errors["base"] = "authentication_failed"
+
+                except HeatmiUnsupportedDeviceError:
+                    errors["base"] = "unsupported_device"
 
                 except HeatmiCannotConnectError:
                     errors["base"] = "cannot_connect"

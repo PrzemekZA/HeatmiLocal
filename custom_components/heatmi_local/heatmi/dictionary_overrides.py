@@ -70,7 +70,7 @@ class HeatmiDictionaryOverrides:
     def _validate_integer(value: int, minimum: int, maximum: int) -> None:
         if type(value) is not int or not minimum <= value <= maximum:
             raise HeatmiDictionaryOverrideError(
-                f"Invalid identifier: {value}."
+                "Invalid identifier."
             )
 
     @classmethod
@@ -115,10 +115,10 @@ class HeatmiDictionaryOverrides:
         try:
             section = HeatmiDictionarySection(section)
 
-        except (ValueError, TypeError) as error:
+        except (ValueError, TypeError):
             raise HeatmiDictionaryOverrideError(
-                f"Unknown dictionary section: {section}."
-            ) from error
+                "Unknown dictionary section."
+            ) from None
 
         return getattr(self, section.value)
 
@@ -157,14 +157,14 @@ class HeatmiDictionaryOverrides:
 
                 expected = cls.parameter_key(int(key, 16))
 
-        except (ValueError, TypeError) as error:
+        except (ValueError, TypeError):
             raise HeatmiDictionaryOverrideError(
-                f"Invalid override key: {key}."
-            ) from error
+                "Invalid override key."
+            ) from None
 
         if key != expected:
             raise HeatmiDictionaryOverrideError(
-                f"Invalid override key format: {key}."
+                "Invalid override key format."
             )
 
     def get_override(
@@ -346,7 +346,7 @@ class HeatmiDictionaryOverrides:
 
         if type(version) is not int or version != cls.SCHEMA_VERSION:
             raise HeatmiDictionaryVersionError(
-                f"Unsupported override schema version: {version}."
+                "Unsupported override schema version."
             )
 
         try:
@@ -370,7 +370,7 @@ class HeatmiDictionaryOverrides:
 
                 if not isinstance(values, dict):
                     raise HeatmiDictionaryOverrideError(
-                        f"Invalid section: {section_name}."
+                        "Invalid override section."
                     )
 
                 setattr(result, section.value, dict(values))
@@ -382,10 +382,10 @@ class HeatmiDictionaryOverrides:
         except HeatmiDictionaryOverrideError:
             raise
 
-        except (KeyError, ValueError, TypeError, AttributeError) as error:
+        except (KeyError, ValueError, TypeError, AttributeError):
             raise HeatmiDictionaryOverrideError(
-                f"Invalid override data: {error}"
-            ) from error
+                "Invalid override data."
+            ) from None
 
     def to_json(self, indent: int = 2) -> str:
 
@@ -401,10 +401,10 @@ class HeatmiDictionaryOverrides:
         try:
             data = json.loads(value)
 
-        except (json.JSONDecodeError, TypeError) as error:
+        except (json.JSONDecodeError, TypeError):
             raise HeatmiDictionaryOverrideError(
-                f"Invalid override JSON: {error}"
-            ) from error
+                "Invalid override JSON."
+            ) from None
 
         return cls.from_dict(data)
 

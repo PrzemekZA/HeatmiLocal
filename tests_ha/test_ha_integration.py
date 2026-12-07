@@ -155,6 +155,8 @@ async def test_invalid_configuration(
     [
         (config_flow.HeatmiCannotConnectError, "cannot_connect"),
         (config_flow.HeatmiInvalidResponseError, "invalid_response"),
+        (config_flow.HeatmiAuthenticationError, "authentication_failed"),
+        (config_flow.HeatmiUnsupportedDeviceError, "unsupported_device"),
         (RuntimeError, "unknown"),
     ],
 )
@@ -599,3 +601,49 @@ async def test_connection_validation_tcp_failure(
     device.get_dps.assert_not_awaited()
 
     device.disconnect.assert_awaited_once()
+
+
+@pytest.mark.parametrize("rejection", [config_flow.HeatmiAuthenticationError, config_flow.HeatmiUnsupportedDeviceError])
+async def test_connection_validation_positive_rejection(device_data, monkeypatch, rejection):
+    device = MagicMock()
+    device.connect = AsyncMock()
+    device.start_communication = AsyncMock()
+    device.disconnect = AsyncMock()
+    device.query_rejection = rejection("Private credentials")
+    basic = MagicMock(zone1=None, dhw=None)
+    monkeypatch.setattr(config_flow.HeatPumpBasicDecoder, "decode_dps", MagicMock(return_value=basic))
+    monkeypatch.setattr(config_flow, "TuyaDevice33", MagicMock(return_value=device))
+    monkeypatch.setattr(config_flow, "VALIDATION_TIMEOUT", 0.01)
+
+    async def get_dps():
+        device.add_dps_callback.call_args.args[0]({"dps": {}})
+        return 1
+
+    device.get_dps = AsyncMock(side_effect=get_dps)
+    with pytest.raises(rejection) as error:
+        await config_flow.validate_connection(device_data)
+    assert "Private credentials" not in str(error.value)
+    device.disconnect.assert_awaited_once()
+    device.set_dps.assert_not_called()
+
+
+async def test_connection_validation_accepts_separate_valid_basic_reports(device_data, monkeypatch):
+    device = MagicMock()
+    device.connect = AsyncMock()
+    device.start_communication = AsyncMock()
+    device.disconnect = AsyncMock()
+    device.query_rejection = None
+    decode = MagicMock(side_effect=[MagicMock(zone1=object(), dhw=None), MagicMock(zone1=None, dhw=object())])
+    monkeypatch.setattr(config_flow.HeatPumpBasicDecoder, "decode_dps", decode)
+    monkeypatch.setattr(config_flow, "TuyaDevice33", MagicMock(return_value=device))
+
+    async def get_dps():
+        callback = device.add_dps_callback.call_args.args[0]
+        callback({"dps": {}})
+        callback({"dps": {}})
+        return 1
+
+    device.get_dps = AsyncMock(side_effect=get_dps)
+    await config_flow.validate_connection(device_data)
+    device.disconnect.assert_awaited_once()
+    device.set_dps.assert_not_called()

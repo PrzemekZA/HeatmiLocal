@@ -28,7 +28,9 @@
       "invalid_local_key": "Local Key musi zawierać dokładnie 16 bajtów.",
       "cannot_connect": "Nie można połączyć się z pompą ciepła.",
       "invalid_response": "Urządzenie nie zwróciło prawidłowych danych Heatmi. Sprawdź Local Key i konfigurację urządzenia.",
-      "unknown": "Wystąpił nieoczekiwany błąd."
+      "unknown": "Wystąpił nieoczekiwany błąd.",
+      "authentication_failed": "Urządzenie odpowiedziało z innym identyfikatorem. Sprawdź adres IP, Device ID i Local Key.",
+      "unsupported_device": "Urządzenie zwróciło niezgodny format danych Heatmi."
     },
     "abort": {
       "already_configured": "To urządzenie jest już skonfigurowane."
@@ -270,6 +272,16 @@
       "refresh_parameters": {
         "name": "Odśwież parametry konfiguracyjne"
       }
+    }
+  },
+  "issues": {
+    "authentication_failed": {
+      "title": "Heatmi Local: niezgodna tożsamość urządzenia",
+      "description": "Urządzenie odpowiedziało z innym identyfikatorem. Automatyczne ponawianie połączenia zostało zatrzymane. Sprawdź adres IP, Device ID i Local Key we właściwym wpisie integracji. Po poprawieniu konfiguracji uruchom ponownie integrację. Jeżeli dane dostępowe uległy zmianie, skonfiguruj urządzenie ponownie."
+    },
+    "unsupported_device": {
+      "title": "Heatmi Local: nieobsługiwane urządzenie",
+      "description": "Urządzenie zwróciło niezgodny format wymaganych danych Heatmi. Automatyczne ponawianie połączenia zostało zatrzymane. Sprawdź, czy adres IP i dane dostępowe wskazują właściwą pompę ciepła. Po usunięciu przyczyny przeładuj integrację."
     }
   }
 }

@@ -5,6 +5,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import EntityCategory
 
 from .entity import HeatmiEntity
+from .heatmi.error_messages import safe_error_message
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -41,5 +42,5 @@ class HeatmiRefreshParametersButton(HeatmiEntity, ButtonEntity):
         except Exception as error:
 
             raise HomeAssistantError(
-                f"Unable to refresh configuration parameters: {error}"
-            ) from error
+                f"Unable to refresh configuration parameters: {safe_error_message(error)}"
+            ) from None

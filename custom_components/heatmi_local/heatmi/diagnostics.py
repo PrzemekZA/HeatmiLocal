@@ -20,6 +20,7 @@ def _error_info(error):
     categories = (
         ("timeout", ("timeout", "timed out")),
         ("authentication", ("authentication", "invalid key")),
+        ("unsupported_device", ("unsupported heatmi device",)),
         ("connection_lost", ("connection lost", "disconnected", "connection reset")),
         ("connection_refused", ("connection refused",)),
         ("not_ready", ("not ready", "inactive session")),
@@ -390,6 +391,13 @@ def collect_diagnostics(client, scheduler, *, sensitive_values=()):
             "connected_at": _timestamp(state.connected_at),
             "disconnected_at": _timestamp(state.disconnected_at),
             "last_error": _error_info(state.last_connection_error),
+        },
+        "communication_statistics": {
+            **client.connection_statistics,
+            **client.operation_statistics,
+            "missed_heartbeats": (
+                count if type(count := getattr(client.device, "missed_heartbeat_count", None)) is int else None
+            ),
         },
         "request_queue": _queue_info(client.queue),
         "scheduler": _scheduler_info(scheduler),

@@ -89,6 +89,7 @@ class HeatmiRequestQueueStatistics:
     cancelled: int = 0
     timed_out: int = 0
     deduplicated: int = 0
+    max_pending_count: int = 0
 
 
 class HeatmiRequestQueue:
@@ -134,6 +135,7 @@ class HeatmiRequestQueue:
         self._cancelled = 0
         self._timed_out = 0
         self._deduplicated = 0
+        self._max_pending_count = 0
 
     @property
     def is_running(self) -> bool:
@@ -188,6 +190,7 @@ class HeatmiRequestQueue:
             cancelled=self._cancelled,
             timed_out=self._timed_out,
             deduplicated=self._deduplicated,
+            max_pending_count=self._max_pending_count,
         )
 
     @staticmethod
@@ -449,8 +452,8 @@ class HeatmiRequestQueue:
                 if worker_error is not None:
 
                     _LOGGER.error(
-                        "Request queue worker failed during shutdown.",
-                        exc_info=worker_error,
+                        "Request queue worker failed during shutdown (%s).",
+                        type(worker_error).__name__,
                     )
 
                 raise caller_cancelled
@@ -582,7 +585,7 @@ class HeatmiRequestQueue:
             operation=operation,
             future=future,
             key=key,
-            timeout=timeout,
+            timeout=min(timeout, 300.0) if timeout is not None else 300.0,
             cancel_if_unobserved=priority == HeatmiRequestPriority.CONTROL,
         )
 
@@ -597,6 +600,7 @@ class HeatmiRequestQueue:
             self._requests_by_key[key] = request
 
         self._submitted += 1
+        self._max_pending_count = max(self._max_pending_count, len(self._pending))
 
         self._update_idle_event()
 
@@ -742,6 +746,7 @@ class HeatmiRequestQueue:
         except HeatmiRequestTimeoutError as error:
 
             self._timed_out += 1
+            _LOGGER.error("Heatmi request execution timed out.")
 
             if not request.future.done():
 
@@ -752,9 +757,8 @@ class HeatmiRequestQueue:
             self._failed += 1
 
             _LOGGER.debug(
-                "Heatmi request failed: %s",
-                request.name,
-                exc_info=True,
+                "Heatmi request failed (%s).",
+                type(error).__name__,
             )
 
             if not request.future.done():

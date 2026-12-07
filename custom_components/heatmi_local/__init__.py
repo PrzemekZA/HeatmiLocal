@@ -35,6 +35,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         STORAGE_DIRECTORY,
     )
 
+    from .connection_repairs import async_setup_connection_repairs
     from .coordinator import HeatmiCoordinator
     from .heatmi.client import HeatmiClient
     from .heatmi.device import TuyaDevice33
@@ -103,15 +104,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     try:
         await coordinator.async_start()
 
-    except Exception as error:
+    except Exception:
         raise ConfigEntryNotReady(
             "Cannot initialize Heatmi runtime."
-        ) from error
+        ) from None
 
     entry.runtime_data = coordinator
 
     try:
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+        async_setup_connection_repairs(hass, entry, coordinator.state)
 
     except BaseException:
 
@@ -119,7 +121,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
         except Exception:
-            _LOGGER.exception("Unable to unload Heatmi platforms after setup failure.")
+            _LOGGER.error("Unable to unload Heatmi platforms after setup failure.")
 
         finally:
             await coordinator.async_stop()

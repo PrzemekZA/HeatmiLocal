@@ -839,7 +839,8 @@ async def test_climate_control_error(
             temperature=35,
         )
 
-    assert isinstance(error.value.__cause__, TimeoutError)
+    assert error.value.__cause__ is None
+    assert error.value.__suppress_context__
     assert climate_entity.target_temperature == 30
 
 
@@ -862,7 +863,8 @@ async def test_dhw_control_error(
             temperature=55,
         )
 
-    assert isinstance(error.value.__cause__, TimeoutError)
+    assert error.value.__cause__ is None
+    assert error.value.__suppress_context__
     assert dhw_entity.target_temperature == 50
 
 

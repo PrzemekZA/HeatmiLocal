@@ -19,3 +19,14 @@ class HeatmiControlValidationError(HeatmiControlError):
 
 class HeatmiControlConfirmationError(HeatmiControlError):
     """The heat pump did not confirm the requested change."""
+
+class HeatmiConnectionRejectedError(HeatmiError):
+    """The device cannot be used with the current configuration."""
+
+
+class HeatmiAuthenticationError(HeatmiConnectionRejectedError):
+    """Positive evidence of mismatched device credentials or identity."""
+
+
+class HeatmiUnsupportedDeviceError(HeatmiConnectionRejectedError):
+    """Positive evidence of an incompatible device protocol."""

@@ -152,8 +152,8 @@ class HeatmiWaterHeaterEntity(HeatmiEntity, WaterHeaterEntity):
         try:
             await self.coordinator.client.set_dhw_enabled(operation_mode == STATE_ON)
 
-        except Exception as error:
-            raise HomeAssistantError("Unable to change domestic hot water mode.") from error
+        except Exception:
+            raise HomeAssistantError("Unable to change domestic hot water mode.") from None
 
     async def async_turn_on(self, **kwargs) -> None:
         """Enable domestic hot water."""
@@ -207,5 +207,5 @@ class HeatmiWaterHeaterEntity(HeatmiEntity, WaterHeaterEntity):
             else:
                 await self.coordinator.client.set_dhw(operation_mode == STATE_ON, temperature)
 
-        except Exception as error:
-            raise HomeAssistantError("Unable to change domestic hot water temperature.") from error
+        except Exception:
+            raise HomeAssistantError("Unable to change domestic hot water temperature.") from None

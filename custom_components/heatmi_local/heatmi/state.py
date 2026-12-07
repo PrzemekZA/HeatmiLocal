@@ -39,6 +39,8 @@ class HeatmiConnectionStatus(StrEnum):
     SYNCHRONIZING = "synchronizing"
     CONNECTED = "connected"
     RECONNECTING = "reconnecting"
+    AUTHENTICATION_FAILED = "authentication_failed"
+    UNSUPPORTED_DEVICE = "unsupported_device"
 
 
 @dataclass(frozen=True, slots=True)
@@ -319,7 +321,7 @@ class HeatmiState:
                 callback(changed)
 
             except Exception:
-                _LOGGER.exception("Heatmi state callback failed.")
+                _LOGGER.error("Heatmi state callback failed.")
 
     def _accept_session(self, session_id: int) -> bool:
 
@@ -470,6 +472,20 @@ class HeatmiState:
 
         self._notify(changed)
 
+        return True
+
+    def set_connection_failure(self, session_id: int, status: HeatmiConnectionStatus, error: str) -> bool:
+        """Invalidate all sections and publish a terminal connection failure."""
+        if not isinstance(status, HeatmiConnectionStatus) or status not in (HeatmiConnectionStatus.AUTHENTICATION_FAILED, HeatmiConnectionStatus.UNSUPPORTED_DEVICE):
+            raise ValueError("Invalid terminal connection status.")
+        if session_id != self._session_id:
+            return False
+        self._connection_status = status
+        self._disconnected_at = self._utc_now()
+        self._last_connection_error = error
+        changed = self._invalidate_all(error)
+        changed.add(self.SECTION_CONNECTION)
+        self._notify(changed)
         return True
 
     def update_basic(

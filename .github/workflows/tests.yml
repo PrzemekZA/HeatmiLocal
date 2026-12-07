@@ -13,7 +13,11 @@ permissions:
 
 jobs:
   core-tests:
-    name: Core tests
+    name: Core tests (Python ${{ matrix.python }})
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.13", "3.14"]
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -24,7 +28,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.14"
+          python-version: ${{ matrix.python }}
 
       - name: Install test dependencies
         run: |
@@ -38,7 +42,17 @@ jobs:
         run: python -m pytest -q -W error
 
   home-assistant-tests:
-    name: Home Assistant tests
+    name: Home Assistant tests (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: "2026.1.0 minimum"
+            python: "3.13"
+            requirements: requirements-ha-test-minimum.txt
+          - target: "current pinned"
+            python: "3.14"
+            requirements: requirements-ha-test.txt
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -49,12 +63,14 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.14"
+          python-version: ${{ matrix.python }}
 
       - name: Install Home Assistant test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements-ha-test.txt
+          python -m pip install -r "${{ matrix.requirements }}"
+          python -m pip check
+          python -c "from importlib.metadata import version; print('Home Assistant:', version('homeassistant')); print('Test fixtures:', version('pytest-homeassistant-custom-component'))"
 
       - name: Run Home Assistant tests
         run: python -m pytest -c ha-pytest.ini -v --tb=short

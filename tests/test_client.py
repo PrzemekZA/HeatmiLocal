@@ -63,4 +63,4 @@ async def test_error_invalidates_session():
     client._on_error(OSError('lost'))
     assert client._lost.is_set()
     assert not client.state.is_connected
-    assert client.state.last_connection_error == 'lost'
+    assert client.state.last_connection_error == 'Connection lost or I/O failed.'

@@ -5,6 +5,7 @@ from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 
 from .configuration_entity import HeatmiConfigurationEntity
+from .heatmi.error_messages import safe_error_message
 from .configuration_enum import (
     HeatmiEnumOption,
     get_configuration_enum_name,
@@ -164,7 +165,7 @@ class HeatmiConfigurationSelect(HeatmiConfigurationEntity, SelectEntity):
 
         if raw_value is None:
             raise HomeAssistantError(
-                f"Option {option!r} is not currently allowed for "
+                "Requested option is not currently allowed for "
                 f"parameter 0x{self.parameter_id:04X}."
             )
 
@@ -172,7 +173,7 @@ class HeatmiConfigurationSelect(HeatmiConfigurationEntity, SelectEntity):
             await self.coordinator.client.set_parameter(self.parameter_id, raw_value)
 
         except Exception as error:
-            raise HomeAssistantError(str(error)) from error
+            raise HomeAssistantError(safe_error_message(error)) from None
 
     @property
     def extra_state_attributes(self) -> dict:

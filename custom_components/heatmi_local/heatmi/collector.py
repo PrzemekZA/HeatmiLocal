@@ -114,7 +114,7 @@ class HeatPumpResponseCollector:
             try:
                 callback(page)
             except Exception:
-                _LOGGER.exception("Page received callback failed")
+                _LOGGER.error("Page received callback failed")
 
     def _notify_completed(
         self, transaction_id: int, response_type: int
@@ -125,7 +125,7 @@ class HeatPumpResponseCollector:
             try:
                 callback(transaction_id, response_type)
             except Exception:
-                _LOGGER.exception("Response completed callback failed")
+                _LOGGER.error("Response completed callback failed")
 
     def _notify_waiters(self, transaction_id: int) -> None:
         """Wake tasks waiting for changes to a transaction."""

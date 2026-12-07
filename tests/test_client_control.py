@@ -624,7 +624,7 @@ async def test_confirmation_timeout():
 
             await client.set_dhw_temperature(50)
 
-        assert client.device.set_dps.await_count == 2
+        assert client.device.set_dps.await_count == 3
 
         assert client.state.dhw.data.target_temperature == 45
 
@@ -680,7 +680,7 @@ async def test_partial_confirmation_is_not_success():
 
             await client.set_dhw(False, 50)
 
-        assert client.device.set_dps.await_count == 2
+        assert client.device.set_dps.await_count == 3
 
     finally:
 
@@ -714,7 +714,7 @@ async def test_unrelated_report_does_not_confirm_command():
 
             await client.set_dhw_temperature(50)
 
-        assert client.device.set_dps.await_count == 2
+        assert client.device.set_dps.await_count == 3
 
         assert client.state.dhw.data.current_temperature == 43.0
         assert client.state.dhw.data.target_temperature == 45

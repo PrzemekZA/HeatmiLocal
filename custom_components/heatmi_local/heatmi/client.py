@@ -3,8 +3,11 @@
 import asyncio
 import base64
 import logging
+import time
 
 from collections import OrderedDict
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 
 from .collector import HeatPumpResponseCollector
 from .decoders.basic import HeatPumpBasicDecoder
@@ -12,30 +15,65 @@ from .decoders.configuration import HeatPumpConfigurationDecoder
 from .decoders.system_status import HeatPumpSystemStatusDecoder
 from .decoders.module_status import HeatPumpModuleStatusDecoder
 from .dictionary_resolver import HeatmiDictionaryResolver
+from .device import TuyaConnectionError, TuyaSendLockTimeoutError
 from .parameter_write_policy import HeatmiParameterWritePolicy
-from .request_queue import HeatmiRequestQueue, HeatmiRequestPriority as Priority
+from .request_queue import (
+    HeatmiRequestQueue,
+    HeatmiRequestPriority as Priority,
+    HeatmiRequestCancelledError,
+    HeatmiRequestTimeoutError,
+)
 from .requests import HeatmiRequestBuilder as Builder
-from .state import HeatmiState
+from .state import HeatmiConnectionStatus, HeatmiState
+from .error_messages import safe_error_message
 from .exceptions import (
     HeatmiNotReadyError,
     HeatmiControlValidationError,
     HeatmiControlConfirmationError,
+    HeatmiAuthenticationError,
+    HeatmiConnectionRejectedError,
+    HeatmiUnsupportedDeviceError,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
 
+class _VerifiedParameterMismatch(HeatmiControlConfirmationError):
+    """A fresh readback verified a different value for the same parameter."""
+
+
+@dataclass(slots=True)
+class _ControlOperation:
+    """One logical control, independent of the lifetime of a TCP session."""
+
+    name: str
+    execute: Callable[[int], Awaitable[None]]
+    max_attempts: int
+    result: asyncio.Future[None]
+    deadline: float | None = None
+    attempts: int = 0
+    generation: int = 0
+    suspended: bool = False
+    recovering: bool = False
+    expiry: asyncio.TimerHandle | None = None
+
+
 class HeatmiClient:
     """Own one device connection; all methods use one event loop."""
 
+    CONTROL_OPERATION_TIMEOUT = 300.0
+    RECONNECT_DELAYS = (2, 5, 10, 30, 60)
+    BASIC_SYNC_TIMEOUT = 30.0
+
     DHW_CONFIRMATION_TIMEOUT = 10.0
-    DHW_MAX_WRITE_ATTEMPTS = 2
+    DHW_MAX_WRITE_ATTEMPTS = 3
     DHW_CONFIRMATION_CHECK_INTERVAL = 0.1
 
     ZONE_CONFIRMATION_TIMEOUT = 10.0
-    ZONE_MAX_WRITE_ATTEMPTS = 2
+    ZONE_MAX_WRITE_ATTEMPTS = 3
     ZONE_CONFIRMATION_CHECK_INTERVAL = 0.1
 
+    PARAMETER_MAX_WRITE_ATTEMPTS = 3
     PARAMETER_CONFIRMATION_DELAY = 1.0
     ZONE_LIMITS_TIMEOUT = 20.0
     ZONE_LIMITS_CHECK_INTERVAL = 0.1
@@ -59,6 +97,7 @@ class HeatmiClient:
         self._basic = asyncio.Event()
 
         self._error = None
+        self._terminal_error: HeatmiConnectionRejectedError | None = None
         self._active_tx = None
         self._active_response_types = frozenset()
         self._active_group_index = None
@@ -70,6 +109,249 @@ class HeatmiClient:
         self._recent_external: OrderedDict[int, None] = OrderedDict()
         self._zone_limits_transitions = {}
         self._parameter_refresh_in_progress = False
+        self._successful_sessions = 0
+        self._ended_sessions = 0
+        self._ready_since = None
+        self._total_ready_seconds = 0.0
+        self._failed_reads = 0
+        self._failed_controls = 0
+        self._write_attempts = 0
+        self._write_retries = 0
+        self._control_write_count = 0
+        self._active_control: _ControlOperation | None = None
+        self._executing_control: _ControlOperation | None = None
+        self._recovery_enabled = False
+        self._cleanup_failed = False
+        self._configuration_failed_session: int | None = None
+
+    @property
+    def connection_statistics(self):
+        """Return in-memory statistics for synchronized sessions."""
+        current = 0.0 if self._ready_since is None else time.monotonic() - self._ready_since
+        return {
+            "successful_sessions": self._successful_sessions,
+            "ended_sessions": self._ended_sessions,
+            "current_ready_seconds": current,
+            "total_ready_seconds": self._total_ready_seconds + current,
+        }
+
+    @property
+    def operation_statistics(self):
+        """Count executed operations, not individual queue waiters."""
+        return {
+            "failed_reads": self._failed_reads,
+            "failed_controls": self._failed_controls,
+            "write_attempts": self._write_attempts,
+            "write_retries": self._write_retries,
+        }
+
+    async def _run_control(self, operation):
+        context = self._executing_control
+        self._control_write_count = context.attempts if context is not None else 0
+        try:
+            return await operation()
+        except (Exception, asyncio.CancelledError):
+            if context is None:
+                self._failed_controls += 1
+            raise
+        finally:
+            self._control_write_count = 0
+
+    def _used_write_attempts(self) -> int:
+        context = self._executing_control
+        return context.attempts if context is not None else 0
+
+    def _recovering_control(self) -> bool:
+        context = self._executing_control
+        return context is not None and context.recovering
+
+    def _ensure_write_budget(self) -> None:
+        context = self._executing_control
+        if context is None:
+            return
+        if context.deadline is None or asyncio.get_running_loop().time() >= context.deadline:
+            raise HeatmiRequestTimeoutError("Control operation timed out.")
+        if context.attempts >= context.max_attempts:
+            raise HeatmiControlConfirmationError("Control write attempts exhausted.")
+
+    async def _send_control(self, request):
+        self._ensure_write_budget()
+        # Count before sending: an interrupted transmission may reach the device.
+        if self._control_write_count:
+            self._write_retries += 1
+        self._control_write_count += 1
+        self._write_attempts += 1
+        context = self._executing_control
+        if context is not None:
+            context.attempts += 1
+        try:
+            await self.device.set_dps(request.dps_id, request.payload)
+        except TuyaSendLockTimeoutError:
+            # Contention alone is not proof of a disconnected device.
+            raise
+        except (TuyaConnectionError, OSError) as error:
+            if self._recovery_enabled and not self._lost.is_set():
+                self._on_error(error)
+            raise
+
+    @staticmethod
+    def _observe_control_result(result: asyncio.Future) -> None:
+        if not result.cancelled():
+            result.exception()
+
+    def _finish_control(self, context: _ControlOperation, error: Exception | None = None) -> None:
+        if context.result.done():
+            return
+        if context.expiry is not None:
+            context.expiry.cancel()
+            context.expiry = None
+        context.suspended = False
+        if self._active_control is context:
+            self._active_control = None
+        if error is None:
+            context.result.set_result(None)
+        else:
+            if context.deadline is not None:
+                self._failed_controls += 1
+            if isinstance(error, HeatmiRequestTimeoutError):
+                _LOGGER.error("Heatmi control operation timed out.")
+            context.result.set_exception(error)
+
+    def _expire_suspended_control(self, context: _ControlOperation) -> None:
+        if context.suspended:
+            self._finish_control(context, HeatmiRequestTimeoutError("Control operation timed out while reconnecting."))
+
+    def _suspend_control(self, context: _ControlOperation) -> bool:
+        if (
+            not self._recovery_enabled
+            or not self._lost.is_set()
+            or context.deadline is None
+            or asyncio.get_running_loop().time() >= context.deadline
+        ):
+            return False
+        context.suspended = True
+        if context.expiry is None:
+            context.expiry = asyncio.get_running_loop().call_at(context.deadline, self._expire_suspended_control, context)
+        _LOGGER.warning("Active Heatmi control interrupted; will verify after reconnect.")
+        return True
+
+    def _control_segment_done(self, context: _ControlOperation, generation: int, waiter: asyncio.Future) -> None:
+        # Always observe the queue result, even if an old segment completed late.
+        if waiter.cancelled():
+            if context.deadline is not None:
+                # Cancelling the caller's queue waiter does not cancel an
+                # already running control. Its segment owns the result.
+                return
+            error = HeatmiRequestCancelledError("Control request cancelled.")
+        else:
+            error = waiter.exception()
+        if generation != context.generation or context.result.done() or context.suspended:
+            return
+        self._finish_control(context, error)
+
+    def _enqueue_control_segment(self, context: _ControlOperation, session_id: int) -> asyncio.Future:
+        context.generation += 1
+        generation = context.generation
+        waiter = self.queue.submit(context.name, lambda: self._execute_control_segment(context, session_id), Priority.CONTROL)
+        waiter.add_done_callback(lambda future: self._control_segment_done(context, generation, future))
+        return waiter
+
+    async def _submit_control(self, name: str, execute: Callable[[int], Awaitable[None]], max_attempts: int, session_id: int) -> None:
+        self._ensure_control_ready(session_id)
+        result = asyncio.get_running_loop().create_future()
+        result.add_done_callback(self._observe_control_result)
+        context = _ControlOperation(name, execute, max_attempts, result)
+        waiter = self._enqueue_control_segment(context, session_id)
+        try:
+            # Await the initial queue waiter directly, so caller cancellation
+            # immediately removes its interest in a still-pending command.
+            await waiter
+        except asyncio.CancelledError:
+            if context.deadline is None:
+                result.cancel()
+            raise
+        except Exception:
+            # The segment or its completion callback forwards the exception
+            # to the logical result, unless the operation was suspended.
+            pass
+        # Any later segments belong to the same logical operation. Caller
+        # cancellation must not cancel an already started control.
+        await asyncio.shield(result)
+
+    async def _execute_control_segment(self, context: _ControlOperation, session_id: int) -> None:
+        if context.result.done():
+            return
+        self._ensure_control_ready(session_id)
+        if self._active_control is not None and self._active_control is not context:
+            raise HeatmiNotReadyError("An interrupted control must be resolved first.")
+
+        loop = asyncio.get_running_loop()
+        if context.deadline is None:
+            context.deadline = loop.time() + self.CONTROL_OPERATION_TIMEOUT
+        elif loop.time() >= context.deadline:
+            error = HeatmiRequestTimeoutError("Control operation timed out before resuming.")
+            self._finish_control(context, error)
+            raise error
+
+        context.recovering = context.suspended
+        context.suspended = False
+        if context.expiry is not None:
+            context.expiry.cancel()
+            context.expiry = None
+        self._active_control = context
+        self._executing_control = context
+        timeout = asyncio.timeout_at(context.deadline)
+
+        try:
+            async with timeout:
+                await self._run_control(lambda: context.execute(session_id))
+                if loop.time() >= context.deadline:
+                    raise HeatmiRequestTimeoutError("Control operation timed out.")
+        except asyncio.CancelledError:
+            if not self._suspend_control(context):
+                if loop.time() >= context.deadline or (self.queue.is_running and not self._lost.is_set()):
+                    # The queue's execution timeout may fire just before the
+                    # logical deadline on the initial segment.
+                    error = HeatmiRequestTimeoutError("Control operation timed out.")
+                else:
+                    error = HeatmiRequestCancelledError("Control request cancelled.")
+                self._finish_control(context, error)
+                # Do not keep using a transport with an interrupted operation.
+                if self._recovery_enabled and not self._lost.is_set():
+                    self._on_error(ConnectionError("Active control interrupted."))
+            raise
+        except Exception as error:
+            if timeout.expired() or isinstance(error, HeatmiRequestTimeoutError):
+                failure = HeatmiRequestTimeoutError("Control operation timed out.")
+                if self._recovery_enabled and not self._lost.is_set():
+                    self._on_error(failure)
+                self._finish_control(context, failure)
+                raise failure from error
+            if not self._suspend_control(context):
+                self._finish_control(context, error)
+            raise
+        else:
+            self._finish_control(context)
+        finally:
+            self._executing_control = None
+
+    def _resume_control(self, session_id: int) -> None:
+        context = self._active_control
+        if context is None or not context.suspended:
+            return
+        if context.deadline is None or asyncio.get_running_loop().time() >= context.deadline:
+            self._expire_suspended_control(context)
+            return
+        # Submit synchronously before publishing the ready state. The new
+        # session's synchronization has already completed; the queue worker
+        # cannot start this segment until the event loop next yields.
+        self._enqueue_control_segment(context, session_id)
+
+    def _record_session_end(self):
+        if self._ready_since is not None:
+            self._total_ready_seconds += time.monotonic() - self._ready_since
+            self._ready_since = None
+            self._ended_sessions += 1
 
     async def start(self):
 
@@ -77,6 +359,8 @@ class HeatmiClient:
 
             if self._task is not None and not self._task.done():
                 return
+            if self._cleanup_failed:
+                raise RuntimeError("Previous Heatmi session shutdown could not be verified.")
 
             dictionary = await self.dictionary_storage.load()
             overrides = await self.overrides_storage.load()
@@ -86,6 +370,7 @@ class HeatmiClient:
             self.state.set_dictionary_resolver(self.resolver)
 
             self._task = asyncio.create_task(self._run(), name="heatmi-client")
+            _LOGGER.info("Heatmi client started.")
 
     async def stop(self):
 
@@ -95,6 +380,7 @@ class HeatmiClient:
 
             try:
                 if self._task is not None:
+                    self._recovery_enabled = False
                     self._task.cancel()
                     completion = asyncio.gather(self._task, return_exceptions=True)
 
@@ -109,7 +395,7 @@ class HeatmiClient:
                     if isinstance(result, BaseException) and not isinstance(result, asyncio.CancelledError):
                         if cancellation is None:
                             raise result
-                        _LOGGER.error("Heatmi worker shutdown failed: %s", result)
+                        _LOGGER.error("Heatmi worker shutdown failed (%s)", type(result).__name__)
 
             finally:
                 self._task = None
@@ -118,17 +404,30 @@ class HeatmiClient:
             if cancellation is not None:
                 raise cancellation
 
+    def _publish_connection_failure(self, reconnecting: bool = False) -> None:
+        if self._terminal_error is not None:
+            status = HeatmiConnectionStatus.AUTHENTICATION_FAILED if isinstance(self._terminal_error, HeatmiAuthenticationError) else HeatmiConnectionStatus.UNSUPPORTED_DEVICE
+            self.state.set_connection_failure(self.state.session_id, status, safe_error_message(self._terminal_error))
+        else:
+            self.state.set_disconnected(self.state.session_id, self._error, reconnecting)
+
     def _on_error(self, error):
-
-        self._error = str(error)
-
+        if isinstance(error, HeatmiConnectionRejectedError):
+            self._terminal_error = type(error)(safe_error_message(error))
+            self._recovery_enabled = False
+        self._error = safe_error_message(error)
+        self._record_session_end()
         self._lost.set()
-
-        self.state.set_disconnected(self.state.session_id, self._error, True)
+        self._publish_connection_failure(True)
 
     def _on_dps(self, response):
 
         if self._lost.is_set() or not self.state.is_connected:
+            return
+
+        rejection = getattr(self.device, "query_rejection", None)
+        if isinstance(rejection, HeatmiAuthenticationError):
+            self._on_error(rejection)
             return
 
         session = self.state.session_id
@@ -145,7 +444,7 @@ class HeatmiClient:
 
         except ValueError:
 
-            _LOGGER.exception("Invalid basic report")
+            _LOGGER.warning("Invalid basic report")
 
         # Only collect pages belonging to our active transaction.
         # Unknown parameter reports trigger a fresh group read,
@@ -218,7 +517,7 @@ class HeatmiClient:
 
             except Exception:
 
-                _LOGGER.exception("External group refresh failed")
+                _LOGGER.warning("External group refresh failed")
 
     def _create_transaction_id(self, transaction_type):
         """Generate a transaction ID not used by an active or recent exchange."""
@@ -482,11 +781,13 @@ class HeatmiClient:
 
                 return await operation()
 
-            except Exception as error:
+            except (Exception, asyncio.CancelledError) as error:
 
-                if section != "configuration":
+                self._failed_reads += 1
 
-                    self.state.set_section_error(section, str(error), session)
+                if section != "configuration" and not isinstance(error, asyncio.CancelledError):
+
+                    self.state.set_section_error(section, safe_error_message(error), session)
 
                 raise
 
@@ -546,7 +847,7 @@ class HeatmiClient:
                 except Exception as error:
                     self._ensure_control_ready(session_id)
                     errors.append(error)
-                    _LOGGER.warning("Manual refresh of parameter group %s failed: %s", index, error)
+                    _LOGGER.warning("Manual refresh of parameter group %s failed (%s)", index, type(error).__name__)
 
                 self._ensure_control_ready(session_id)
 
@@ -670,6 +971,12 @@ class HeatmiClient:
 
         dhw = self._get_dhw_control_state(session_id)
 
+        if self._recovering_control() and (
+            (enabled is None or dhw.enabled == enabled)
+            and (temperature is None or dhw.target_temperature == temperature)
+        ):
+            return
+
         requested_enabled = (
             dhw.enabled if enabled is None else enabled
         )
@@ -695,7 +1002,8 @@ class HeatmiClient:
 
             return
 
-        for attempt in range(1, self.DHW_MAX_WRITE_ATTEMPTS + 1):
+        self._ensure_write_budget()
+        for attempt in range(self._used_write_attempts() + 1, self.DHW_MAX_WRITE_ATTEMPTS + 1):
 
             dhw = self._get_dhw_control_state(session_id)
 
@@ -721,7 +1029,7 @@ class HeatmiClient:
                 attempt,
             )
 
-            await self.device.set_dps(request.dps_id, request.payload)
+            await self._send_control(request)
 
             try:
 
@@ -761,11 +1069,12 @@ class HeatmiClient:
 
         self._ensure_control_ready(session_id)
 
-        async def run():
-
-            await self._execute_dhw_control(enabled, temperature, session_id)
-
-        await self.queue.execute("control:dhw", run, Priority.CONTROL)
+        await self._submit_control(
+            "control:dhw",
+            lambda session: self._execute_dhw_control(enabled, temperature, session),
+            self.DHW_MAX_WRITE_ATTEMPTS,
+            session_id,
+        )
 
     # ------------------------------------------------------------------
     # Public DHW control operations
@@ -884,9 +1193,14 @@ class HeatmiClient:
             raise HeatmiControlConfirmationError(f"Zone {zone_number} limits not confirmed after heating curve change.") from error
 
     async def _execute_zone_control(self, zone_number, enabled, temperature, session_id):
+        if self._recovering_control():
+            zone = self._get_zone_control_state(zone_number, session_id)
+            if (enabled is None or zone.enabled == enabled) and (temperature is None or zone.target_temperature == temperature):
+                return
         if temperature is not None:
             await self._wait_for_zone_limits(zone_number, session_id)
-        for attempt in range(1, self.ZONE_MAX_WRITE_ATTEMPTS + 1):
+        self._ensure_write_budget()
+        for attempt in range(self._used_write_attempts() + 1, self.ZONE_MAX_WRITE_ATTEMPTS + 1):
             zone = self._get_zone_control_state(zone_number, session_id)
             requested_enabled = zone.enabled if enabled is None else enabled
             requested_temperature = zone.target_temperature if temperature is None else temperature
@@ -907,7 +1221,7 @@ class HeatmiClient:
                 "Sending zone %s command: enabled=%s, temperature=%s, attempt=%s",
                 zone_number, requested_enabled, requested_temperature, attempt,
             )
-            await self.device.set_dps(request.dps_id, request.payload)
+            await self._send_control(request)
 
             try:
                 await self._wait_for_zone_confirmation(
@@ -926,10 +1240,12 @@ class HeatmiClient:
         session_id = self.state.session_id
         self._ensure_control_ready(session_id)
 
-        async def run():
-            await self._execute_zone_control(zone_number, enabled, temperature, session_id)
-
-        await self.queue.execute(f"control:zone:{zone_number}", run, Priority.CONTROL)
+        await self._submit_control(
+            f"control:zone:{zone_number}",
+            lambda session: self._execute_zone_control(zone_number, enabled, temperature, session),
+            self.ZONE_MAX_WRITE_ATTEMPTS,
+            session_id,
+        )
 
     async def set_zone_enabled(self, zone_number: int, enabled: bool) -> None:
         """Enable or disable a zone while preserving its current target."""
@@ -989,9 +1305,25 @@ class HeatmiClient:
 
         except Exception as error:
 
-            self.state.set_section_error(section_name, str(error), session_id)
+            self.state.set_section_error(section_name, safe_error_message(error), session_id)
 
             raise
+
+    def _ensure_current_configuration(self, session_id: int) -> None:
+        if self._configuration_failed_session == session_id:
+            raise HeatmiNotReadyError("Current session configuration definitions are unavailable.")
+
+    def _reconcile_recovered_curve_limits(self, zone_number: int, raw_value: int, session_id: int) -> None:
+        """Keep an interrupted curve change from permitting stale limits."""
+        section = self.state.get_zone(zone_number)
+        zone = section.data
+        active = bool(raw_value)
+        if zone is not None and section.available and section.session_id == session_id:
+            minimum, maximum = zone.min_temperature, zone.max_temperature
+            if type(minimum) is int and type(maximum) is int and (minimum == maximum if active else minimum < maximum):
+                self._zone_limits_transitions.pop(zone_number, None)
+                return
+        self._zone_limits_transitions[zone_number] = (session_id, section.last_updated, active)
 
     async def _execute_parameter_control(
         self,
@@ -1003,13 +1335,21 @@ class HeatmiClient:
 
         self._ensure_control_ready(session_id)
 
-        # Validate the current state before sending any requests.
-
-        rule = HeatmiParameterWritePolicy.validate(
-            self.state,
-            parameter_id,
-            raw_value,
-        )
+        # During recovery, read the supported parameter again before deciding
+        # whether a write is necessary. A failed optional synchronization read
+        # must not turn a stale group into permission to write.
+        zone_number = HeatmiParameterWritePolicy.HEATING_CURVE_ZONES.get(parameter_id)
+        recovering = self._recovering_control()
+        uncertain_curve = recovering and zone_number is not None and zone_number in self._zone_limits_transitions
+        if recovering:
+            rule = HeatmiParameterWritePolicy.get_rule(parameter_id)
+            if uncertain_curve:
+                # Until fresh readback establishes the actual curve mode, do
+                # not allow a queued manual temperature command to use limits.
+                self._zone_limits_transitions[zone_number] = (session_id, self.state.get_zone(zone_number).last_updated, None)
+        else:
+            self._ensure_current_configuration(session_id)
+            rule = HeatmiParameterWritePolicy.validate(self.state, parameter_id, raw_value)
 
         section_name = self.state.parameter_group_section(rule.group_index)
 
@@ -1022,6 +1362,22 @@ class HeatmiClient:
             force_full=True,
         )
 
+        if recovering:
+            parameter = self.state.get_parameter(rule.group_index, rule.parameter_index)
+            if (
+                parameter is None
+                or parameter.id != rule.parameter_id
+                or parameter.group_index != rule.group_index
+                or parameter.index != rule.parameter_index
+                or not parameter.has_value
+            ):
+                raise HeatmiControlConfirmationError("Unable to verify parameter identity after reconnect.")
+            if uncertain_curve:
+                self._reconcile_recovered_curve_limits(zone_number, parameter.raw_value, session_id)
+            if parameter.raw_value == raw_value:
+                return
+
+        self._ensure_current_configuration(session_id)
         # Validate again using freshly received parameter data.
 
         rule = HeatmiParameterWritePolicy.validate(
@@ -1042,7 +1398,6 @@ class HeatmiClient:
             )
 
         original_raw_value = parameter.raw_value
-        zone_number = HeatmiParameterWritePolicy.HEATING_CURVE_ZONES.get(parameter_id)
 
         # Do not write a parameter that already has the requested value.
 
@@ -1061,6 +1416,7 @@ class HeatmiClient:
 
             return
 
+        self._ensure_write_budget()
         request = Builder.set_parameter(
             rule.group_index,
             rule.parameter_index,
@@ -1096,13 +1452,13 @@ class HeatmiClient:
 
         try:
 
-            await self.device.set_dps(request.dps_id, request.payload)
+            await self._send_control(request)
 
         except Exception as error:
 
             message = (
                 f"Unable to confirm transmission of parameter "
-                f"0x{parameter_id:04X}: {error}. "
+                f"0x{parameter_id:04X}: {safe_error_message(error)} "
                 f"The parameter may have been changed."
             )
 
@@ -1137,7 +1493,7 @@ class HeatmiClient:
 
             message = (
                 f"Unable to confirm parameter 0x{parameter_id:04X}: "
-                f"{error}. The parameter may have been changed."
+                f"{safe_error_message(error)} The parameter may have been changed."
             )
 
             self.state.set_section_error(section_name, message, session_id)
@@ -1193,7 +1549,7 @@ class HeatmiClient:
 
             _LOGGER.warning(message)
 
-            raise HeatmiControlConfirmationError(message)
+            raise _VerifiedParameterMismatch(message)
 
         _LOGGER.info(
             "Parameter 0x%04X write confirmed: %s -> %s.",
@@ -1219,24 +1575,32 @@ class HeatmiClient:
 
         # Reject unsupported or invalid writes before entering the queue.
 
+        self._ensure_current_configuration(session_id)
         HeatmiParameterWritePolicy.validate(
             self.state,
             parameter_id,
             raw_value,
         )
 
-        async def run():
+        async def execute(session):
+            # Even with no remaining writes, recovery must first verify whether
+            # the last transmission actually succeeded.
+            remaining = max(1, self.PARAMETER_MAX_WRITE_ATTEMPTS - self._used_write_attempts())
+            for attempt in range(remaining):
+                try:
+                    await self._execute_parameter_control(parameter_id, raw_value, session)
+                    return
+                except _VerifiedParameterMismatch:
+                    self._ensure_control_ready(session)
+                    if attempt + 1 == remaining:
+                        raise
+                    _LOGGER.warning("Parameter readback differs; retrying after fresh validation.")
 
-            await self._execute_parameter_control(
-                parameter_id,
-                raw_value,
-                session_id,
-            )
-
-        await self.queue.execute(
+        await self._submit_control(
             f"control:parameter:{parameter_id:04X}",
-            run,
-            Priority.CONTROL,
+            execute,
+            self.PARAMETER_MAX_WRITE_ATTEMPTS,
+            session_id,
         )
 
     async def set_heating_curve(
@@ -1269,33 +1633,90 @@ class HeatmiClient:
 
         await self.device.get_dps()
 
-        await asyncio.wait_for(self._basic.wait(), 30)
+        try:
+            await asyncio.wait_for(self._basic.wait(), self.BASIC_SYNC_TIMEOUT)
+        except TimeoutError:
+            rejection = getattr(self.device, "query_rejection", None)
+            if isinstance(rejection, HeatmiUnsupportedDeviceError) and not self._lost.is_set() and self.state.is_connected and not self.state.zone1.available and not self.state.dhw.available:
+                raise rejection from None
+            raise
 
-        await self._read(
-            "configuration",
-            self._definitions,
-            Priority.BACKGROUND,
-        )
+        async def optional_read(section, operation):
+            try:
+                await operation()
+            except Exception:
+                if self._lost.is_set() or not self.state.is_connected:
+                    raise
+                _LOGGER.warning("Initial synchronization failed for %s", section)
+                return False
+            return True
 
-        await self.read_system_status(Priority.BACKGROUND)
-
-        await self.read_module_status(Priority.BACKGROUND)
+        configuration_ready = await optional_read("configuration", lambda: self._read("configuration", self._definitions, Priority.BACKGROUND))
+        self._configuration_failed_session = None if configuration_ready else self.state.session_id
+        await optional_read("system_status", lambda: self.read_system_status(Priority.BACKGROUND))
+        await optional_read("module_status", lambda: self.read_module_status(Priority.BACKGROUND))
 
         for group in self.resolver.dictionary.configuration.configuration.groups:
-
-            await self.read_parameter_group(group.index, Priority.BACKGROUND)
-
+            await optional_read(f"parameter_group:{group.index}", lambda: self.read_parameter_group(group.index, Priority.BACKGROUND))
             await asyncio.sleep(1)
 
     # ------------------------------------------------------------------
     # Connection management and automatic reconnect
     # ------------------------------------------------------------------
 
+    async def _cleanup_session(self, tasks) -> None:
+        """Complete cleanup before another TCP session can begin."""
+
+        async def cleanup():
+            failed = False
+            try:
+                try:
+                    await self.queue.stop()
+                except Exception:
+                    failed = True
+                    _LOGGER.error("Request queue shutdown failed")
+            finally:
+                try:
+                    await asyncio.gather(*tasks, return_exceptions=True)
+                finally:
+                    try:
+                        await self.device.disconnect()
+                    except Exception:
+                        failed = True
+                        _LOGGER.error("Device shutdown failed")
+                    finally:
+                        self.collector.clear()
+                        self._external.clear()
+                        self._external_task = None
+            if failed or self.queue.is_running:
+                self._cleanup_failed = True
+                self._error = "Unable to verify previous Heatmi session shutdown."
+                raise RuntimeError(self._error)
+
+        completion = asyncio.create_task(cleanup(), name="heatmi-session-cleanup")
+        cancellation = None
+        while not completion.done():
+            try:
+                await asyncio.shield(completion)
+            except asyncio.CancelledError as error:
+                cancellation = error
+                self._recovery_enabled = False
+            except Exception:
+                # Read the task's result below; do not skip caller cancellation.
+                break
+        if cancellation is not None:
+            if not completion.cancelled() and completion.exception() is not None:
+                _LOGGER.error("Session cleanup failed during shutdown.")
+            raise cancellation
+        completion.result()
+
     async def _run(self):
 
-        delays = (2, 5, 10, 30, 60)
+        delays = self.RECONNECT_DELAYS
 
         attempt = 0
+        self._terminal_error = None
+        self._recovery_enabled = True
 
         self.device.add_dps_callback(self._on_dps)
         self.device.add_error_callback(self._on_error)
@@ -1312,6 +1733,7 @@ class HeatmiClient:
                 self._error = None
 
                 self.state.set_connecting(attempt > 0)
+                _LOGGER.info("Connecting Heatmi session.")
 
                 try:
 
@@ -1340,7 +1762,11 @@ class HeatmiClient:
 
                     await sync
 
+                    self._resume_control(session)
                     self.state.set_ready(session)
+                    self._successful_sessions += 1
+                    self._ready_since = time.monotonic()
+                    _LOGGER.info("Heatmi session synchronized.")
 
                     attempt = 0
 
@@ -1354,24 +1780,28 @@ class HeatmiClient:
                         self._error or "Connection lost"
                     )
 
+                except asyncio.CancelledError:
+                    self._recovery_enabled = False
+                    raise
+
                 except Exception as error:
 
-                    self._error = str(error)
-
-                    _LOGGER.warning(
-                        "Heatmi session failed: %s",
-                        error,
-                    )
+                    if isinstance(error, HeatmiConnectionRejectedError):
+                        self._terminal_error = type(error)(safe_error_message(error))
+                    if self._terminal_error is not None:
+                        self._recovery_enabled = False
+                        self._error = safe_error_message(self._terminal_error)
+                        _LOGGER.error("Heatmi connection rejected: %s", self._error)
+                    else:
+                        self._error = safe_error_message(error)
+                        _LOGGER.warning("Heatmi session failed (%s)", type(error).__name__)
 
                 finally:
 
                     self._lost.set()
+                    self._record_session_end()
 
-                    self.state.set_disconnected(
-                        self.state.session_id,
-                        self._error,
-                        True,
-                    )
+                    self._publish_connection_failure(True)
 
                     tasks = [
                         t
@@ -1383,29 +1813,24 @@ class HeatmiClient:
 
                         task.cancel()
 
-                    await self.queue.stop()
+                    await self._cleanup_session(tasks)
 
-                    await asyncio.gather(*tasks, return_exceptions=True)
+                if self._terminal_error is not None:
+                    break
 
-                    await self.device.disconnect()
-
-                    self.collector.clear()
-
-                    self._external.clear()
-                    # Preserve bounded transaction histories across reconnects.
-
-                    self._external_task = None
-
-                await asyncio.sleep(delays[min(attempt, len(delays) - 1)])
+                delay = delays[min(attempt, len(delays) - 1)]
+                _LOGGER.info("Heatmi reconnect scheduled in %s seconds.", delay)
+                await asyncio.sleep(delay)
 
                 attempt += 1
 
         finally:
 
+            self._recovery_enabled = False
+            if self._active_control is not None:
+                self._finish_control(self._active_control, self._terminal_error or HeatmiRequestCancelledError("Heatmi client stopped."))
+
             self.device.remove_dps_callback(self._on_dps)
             self.device.remove_error_callback(self._on_error)
 
-            self.state.set_disconnected(
-                self.state.session_id,
-                self._error,
-            )
+            self._publish_connection_failure()

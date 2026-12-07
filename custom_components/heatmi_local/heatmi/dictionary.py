@@ -496,7 +496,7 @@ class HeatmiDictionary:
 
         if type(version) is not int or version != cls.SCHEMA_VERSION:
             raise HeatmiDictionaryVersionError(
-                f"Unsupported dictionary schema version: {version}."
+                "Unsupported dictionary schema version."
             )
 
         try:
@@ -505,10 +505,10 @@ class HeatmiDictionary:
         except HeatmiDictionaryError:
             raise
 
-        except (KeyError, TypeError, ValueError, AttributeError) as error:
+        except (KeyError, TypeError, ValueError, AttributeError):
             raise HeatmiDictionaryError(
-                f"Invalid dictionary data: {error}"
-            ) from error
+                "Invalid dictionary data."
+            ) from None
 
     @classmethod
     def _from_dict(cls, data: dict[str, Any]) -> "HeatmiDictionary":
@@ -651,7 +651,7 @@ class HeatmiDictionary:
     def _validate_uint16(value: int) -> None:
         if type(value) is not int or not 0 <= value <= 0xFFFF:
             raise HeatmiDictionaryError(
-                f"Invalid unsigned 16-bit value: {value}."
+                "Invalid unsigned 16-bit value."
             )
 
     @staticmethod
@@ -778,10 +778,10 @@ class HeatmiDictionary:
         try:
             data = json.loads(value)
 
-        except (json.JSONDecodeError, TypeError) as error:
+        except (json.JSONDecodeError, TypeError):
             raise HeatmiDictionaryError(
-                f"Invalid dictionary JSON: {error}"
-            ) from error
+                "Invalid dictionary JSON."
+            ) from None
 
         return cls.from_dict(data)
 

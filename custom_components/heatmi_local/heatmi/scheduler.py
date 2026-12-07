@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from .client import HeatmiClient
+from .error_messages import safe_error_message
 from .request_queue import HeatmiRequestPriority
 
 
@@ -379,12 +380,12 @@ class HeatmiScheduler:
                 and self.state.session_id == session_id
             ):
 
-                refresh.last_error = str(error)
+                refresh.last_error = safe_error_message(error)
 
                 _LOGGER.warning(
                     "Scheduled refresh failed for %s: %s",
                     refresh.section,
-                    error,
+                    refresh.last_error,
                 )
 
         finally:

@@ -513,6 +513,7 @@ def test_idle_queue(client, scheduler):
         "cancelled": 0,
         "timed_out": 0,
         "deduplicated": 0,
+        "max_pending_count": 0,
     }
 
 

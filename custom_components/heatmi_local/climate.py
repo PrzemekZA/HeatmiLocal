@@ -154,8 +154,8 @@ class HeatmiClimateEntity(HeatmiEntity, ClimateEntity):
         try:
             await self.coordinator.client.set_zone_enabled(self.zone_number, hvac_mode == HVACMode.HEAT)
 
-        except Exception as error:
-            raise HomeAssistantError("Unable to change heating mode.") from error
+        except Exception:
+            raise HomeAssistantError("Unable to change heating mode.") from None
 
     async def async_turn_on(self) -> None:
         """Enable the heating zone."""
@@ -209,5 +209,5 @@ class HeatmiClimateEntity(HeatmiEntity, ClimateEntity):
             else:
                 await self.coordinator.client.set_zone(self.zone_number, hvac_mode == HVACMode.HEAT, temperature)
 
-        except Exception as error:
-            raise HomeAssistantError("Unable to change heating temperature.") from error
+        except Exception:
+            raise HomeAssistantError("Unable to change heating temperature.") from None

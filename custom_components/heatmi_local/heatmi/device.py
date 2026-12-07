@@ -11,6 +11,7 @@ from typing import Any
 
 from .crypto import TuyaCrypto
 from .packet import TuyaPacket33
+from .exceptions import HeatmiAuthenticationError, HeatmiConnectionRejectedError, HeatmiUnsupportedDeviceError
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -66,12 +67,16 @@ class TuyaDevice33:
             raise ValueError("Communication intervals must be positive.")
 
         self._heartbeat_interval = heartbeat_interval
+        self._heartbeat_response_count = 0
+        self._missed_heartbeat_count = 0
         self._receive_timeout = receive_timeout
 
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
 
         self._sequence = 1
+        self._query_sequence: int | None = None
+        self._query_rejection: HeatmiConnectionRejectedError | None = None
         self._communication_failed = False
 
         self._send_lock = asyncio.Lock()
@@ -106,6 +111,16 @@ class TuyaDevice33:
             and not self._heartbeat_task.done()
         )
 
+    @property
+    def query_rejection(self) -> HeatmiConnectionRejectedError | None:
+        """Evidence from the latest matching encrypted DP query response."""
+        return self._query_rejection
+
+    @property
+    def missed_heartbeat_count(self) -> int:
+        """Return cumulative unanswered heartbeats for this device instance."""
+        return self._missed_heartbeat_count
+
     def add_dps_callback(self, callback: Callable[[dict[str, Any]], None]) -> None:
         """Register a DPS callback."""
 
@@ -137,7 +152,7 @@ class TuyaDevice33:
             try:
                 callback(response)
             except Exception:
-                _LOGGER.exception("DPS callback failed")
+                _LOGGER.error("DPS callback failed")
 
     def _notify_error(self, error: Exception) -> None:
         """Notify registered error callbacks."""
@@ -146,7 +161,7 @@ class TuyaDevice33:
             try:
                 callback(error)
             except Exception:
-                _LOGGER.exception("Communication error callback failed")
+                _LOGGER.error("Communication error callback failed")
 
     async def connect(self, timeout: float = 3.0) -> None:
         """Establish a TCP connection."""
@@ -154,7 +169,7 @@ class TuyaDevice33:
         async with self._lifecycle_lock:
             await self._disconnect_internal()
 
-            _LOGGER.debug("Connecting to %s:%s", self._ip_address, self._port)
+            _LOGGER.debug("Connecting to Tuya device")
 
             try:
                 async with asyncio.timeout(timeout):
@@ -168,6 +183,8 @@ class TuyaDevice33:
                     tcp_socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
                 self._sequence = 1
+                self._query_sequence = None
+                self._query_rejection = None
                 self._communication_failed = False
 
                 _LOGGER.debug("TCP connection established")
@@ -277,6 +294,11 @@ class TuyaDevice33:
                         command, sequence, len(packet)
                     )
 
+                    if command == self.CMD_DP_QUERY:
+                        # Record before sending; the reply can arrive during drain().
+                        self._query_sequence = sequence
+                        self._query_rejection = None
+
                     transmission_started = True
 
                     writer.write(packet)
@@ -367,6 +389,35 @@ class TuyaDevice33:
 
         return response
 
+    def _inspect_query_response(self, packet: TuyaPacket33, response: dict[str, Any]) -> None:
+        """Only use positive evidence from a matching encrypted query response.
+
+        Missing DPS, unencrypted reports, invalid ciphertext and generic return
+        codes do not prove that the configured key or device is incorrect.
+        """
+        if packet.command != self.CMD_DP_QUERY or packet.sequence != self._query_sequence:
+            return
+        self._query_sequence = None
+        data = packet.payload[4:]
+        if len(data) >= 15 and data.startswith(b"3.3"):
+            data = data[15:]
+        if not data or data.startswith(b"{"):
+            return
+        dps = response.get("dps")
+        if not isinstance(dps, dict) or not dps:
+            return
+        # A direct response explicitly identifying a different gateway AND
+        # device is strong identity evidence. A subdevice report is not.
+        reported = response.get("devId")
+        if isinstance(reported, str) and reported and reported != self._device_id and response.get("gwId") == reported and not response.get("cid"):
+            self._query_rejection = HeatmiAuthenticationError("Device identity mismatch.")
+            return
+        # Both mandatory Heatmi DPS must be binary/base64 strings. Require
+        # explicit, incompatible scalar values, not just missing DPS or an
+        # undecodable string (which might be a partial or damaged report).
+        if all(type(dps.get(key)) in (bool, int, float) for key in ("106", "110")):
+            self._query_rejection = HeatmiUnsupportedDeviceError("Incompatible mandatory Heatmi DPS types.")
+
     async def get_dps(self, timeout: float = 5.0) -> int:
         """Request the current DPS state."""
 
@@ -429,6 +480,7 @@ class TuyaDevice33:
                 packet = await self._receive_packet()
 
                 if packet.command == self.CMD_HEARTBEAT:
+                    self._heartbeat_response_count += 1
                     _LOGGER.debug("Heartbeat response received")
                     continue
 
@@ -436,10 +488,11 @@ class TuyaDevice33:
                     response = self._decode_response(packet)
 
                 except TuyaResponseError as error:
-                    _LOGGER.warning("Invalid Tuya response: %s", error)
+                    _LOGGER.warning("Invalid Tuya response (%s)", type(error).__name__)
                     continue
 
                 if response is not None and isinstance(response.get("dps"), dict):
+                    self._inspect_query_response(packet, response)
                     self._notify_dps(response)
 
         except asyncio.CancelledError:
@@ -454,6 +507,8 @@ class TuyaDevice33:
     async def _heartbeat_loop(self) -> None:
         """Periodically send heartbeat packets."""
 
+        missed = 0
+        pending_response = None
         try:
             while self.is_connected:
                 await asyncio.sleep(self._heartbeat_interval)
@@ -461,8 +516,20 @@ class TuyaDevice33:
                 if not self.is_connected:
                     break
 
+                if pending_response is not None:
+                    if self._heartbeat_response_count == pending_response:
+                        missed += 1
+                        self._missed_heartbeat_count += 1
+                    else:
+                        missed = 0
+                    pending_response = None
+                    if missed >= 3:
+                        raise TuyaConnectionError("Three heartbeat responses missing.")
+
                 try:
+                    response_count = self._heartbeat_response_count
                     await self.send_heartbeat()
+                    pending_response = response_count
 
                 except TuyaSendLockTimeoutError:
                     _LOGGER.warning("Heartbeat skipped: send lock timeout")
@@ -484,7 +551,7 @@ class TuyaDevice33:
 
         self._communication_failed = True
 
-        _LOGGER.warning("Tuya communication error: %s", error)
+        _LOGGER.warning("Tuya communication error (%s)", type(error).__name__)
 
         current_task = asyncio.current_task()
 

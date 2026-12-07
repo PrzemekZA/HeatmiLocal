@@ -100,4 +100,4 @@ class HeatmiCoordinator:
                 listener()
 
             except Exception:
-                _LOGGER.exception("Heatmi state listener failed")
+                _LOGGER.error("Heatmi state listener failed")

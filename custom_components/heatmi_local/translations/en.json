@@ -28,7 +28,9 @@
       "invalid_local_key": "Local Key must contain exactly 16 bytes.",
       "cannot_connect": "Cannot connect to the heat pump.",
       "invalid_response": "The device did not return valid Heatmi data. Check the Local Key and device configuration.",
-      "unknown": "An unexpected error occurred."
+      "unknown": "An unexpected error occurred.",
+      "authentication_failed": "The device responded with a different identity. Check the IP address, Device ID and Local Key.",
+      "unsupported_device": "The device returned an incompatible Heatmi data format."
     },
     "abort": {
       "already_configured": "This device is already configured."
@@ -270,6 +272,16 @@
       "refresh_parameters": {
         "name": "Refresh configuration parameters"
       }
+    }
+  },
+  "issues": {
+    "authentication_failed": {
+      "title": "Heatmi Local: device identity mismatch",
+      "description": "The device responded with a different identity. Automatic reconnection has stopped. Check the IP address, Device ID and Local Key of the affected integration entry. Reload the integration after correcting the configuration. If the connection details have changed, configure the device again."
+    },
+    "unsupported_device": {
+      "title": "Heatmi Local: unsupported device",
+      "description": "The device returned an incompatible format for required Heatmi data. Automatic reconnection has stopped. Check that the IP address and connection details point to the intended heat pump. Reload the integration after resolving the problem."
     }
   }
 }

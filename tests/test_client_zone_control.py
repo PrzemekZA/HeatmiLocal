@@ -181,7 +181,7 @@ async def test_wrong_zone_cannot_confirm(client):
     client.device.set_dps.side_effect = confirm
     with pytest.raises(HeatmiControlConfirmationError):
         await client.set_zone(1, False, 35)
-    assert client.device.set_dps.await_count == 2
+    assert client.device.set_dps.await_count == 3
     assert client.state.zone1.data.enabled is True
     assert client.state.zone1.data.target_temperature == 30
 
@@ -192,7 +192,7 @@ async def test_no_optimistic_update_or_confirmation(client):
     before = client.state.zone1
     with pytest.raises(HeatmiControlConfirmationError):
         await client.set_zone_temperature(1, 35)
-    assert client.device.set_dps.await_count == 2
+    assert client.device.set_dps.await_count == 3
     assert client.state.zone1 == before
 
 

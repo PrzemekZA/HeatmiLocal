@@ -816,9 +816,9 @@ async def test_confirmation_value_unchanged():
 
             await client.set_heating_curve(1, REQUESTED_VALUE)
 
-        client.device.set_dps.assert_awaited_once()
+        assert client.device.set_dps.await_count == 3
 
-        assert client._group.await_count == 2
+        assert client._group.await_count == 6
 
         assert client.state.get_parameter.return_value.raw_value == 4
 
@@ -836,7 +836,7 @@ async def test_confirmation_returns_different_value():
 
             await client.set_heating_curve(1, REQUESTED_VALUE)
 
-        client.device.set_dps.assert_awaited_once()
+        assert client.device.set_dps.await_count == 3
 
         assert client.state.get_parameter.return_value.raw_value == 6
 
@@ -994,11 +994,11 @@ async def test_no_automatic_rollback():
 
         await client.queue.wait_idle()
 
-        client.device.set_dps.assert_awaited_once()
+        assert client.device.set_dps.await_count == 3
 
-        data = get_write_data(client)
-
-        assert int.from_bytes(data[9:11], "big") == 5
+        for call in client.device.set_dps.await_args_list:
+            data = base64.b64decode(call.args[1])
+            assert int.from_bytes(data[9:11], "big") == 5
 
         assert client.state.get_parameter.return_value.raw_value == 6
 
@@ -1179,6 +1179,6 @@ async def test_queue_continues_after_confirmation_error():
 
         await client.set_heating_curve(1, 6)
 
-        assert client.device.set_dps.await_count == 2
+        assert client.device.set_dps.await_count == 4
 
         assert client.state.get_parameter.return_value.raw_value == 6

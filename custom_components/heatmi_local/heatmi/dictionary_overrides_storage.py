@@ -82,9 +82,7 @@ class HeatmiJsonDictionaryOverridesStorage:
 
         if not overrides.matches_device(self._device_id):
             raise HeatmiDictionaryDeviceMismatchError(
-                "Dictionary overrides belong to another device. "
-                f"Expected: {self._device_id}, "
-                f"received: {overrides.device_id}."
+                "Dictionary overrides belong to another device."
             )
 
     def _read_overrides(
@@ -126,9 +124,8 @@ class HeatmiJsonDictionaryOverridesStorage:
                 main_corrupted = True
 
                 _LOGGER.warning(
-                    "Cannot decode dictionary overrides %s: %s",
-                    self._file_path,
-                    error,
+                    "Cannot decode dictionary overrides (%s).",
+                    type(error).__name__,
                 )
 
         if backup_exists:
@@ -142,12 +139,12 @@ class HeatmiJsonDictionaryOverridesStorage:
             ):
                 raise
 
-            except (HeatmiDictionaryError, UnicodeError) as error:
+            except (HeatmiDictionaryError, UnicodeError):
 
                 raise HeatmiDictionaryOverridesRecoveryError(
                     "Dictionary overrides backup is corrupted. "
                     "Existing files have been preserved."
-                ) from error
+                ) from None
 
             if main_corrupted:
 
@@ -159,10 +156,7 @@ class HeatmiJsonDictionaryOverridesStorage:
                 self.backup_path, self._file_path
             )
 
-            _LOGGER.info(
-                "Dictionary overrides restored from backup: %s",
-                self._file_path,
-            )
+            _LOGGER.info("Dictionary overrides restored from backup.")
 
             return overrides
 
@@ -217,11 +211,11 @@ class HeatmiJsonDictionaryOverridesStorage:
                     self._load_sync
                 )
 
-            except OSError as error:
+            except OSError:
 
                 raise HeatmiDictionaryStorageError(
-                    f"Cannot load dictionary overrides: {self._file_path}"
-                ) from error
+                    "Cannot load dictionary overrides."
+                ) from None
 
     async def save(
         self,
@@ -244,10 +238,10 @@ class HeatmiJsonDictionaryOverridesStorage:
                     self._save_sync, content
                 )
 
-            except OSError as error:
+            except OSError:
 
                 raise HeatmiDictionaryStorageError(
-                    f"Cannot save dictionary overrides: {self._file_path}"
-                ) from error
+                    "Cannot save dictionary overrides."
+                ) from None
 
             overrides.updated_at = snapshot.updated_at

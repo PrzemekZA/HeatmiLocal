@@ -574,7 +574,8 @@ async def test_control_error(configuration_selects, error_type):
     with pytest.raises(HomeAssistantError) as error:
         await context.zone1.async_select_option("L6")
 
-    assert error.value.__cause__ is original_error
+    assert error.value.__cause__ is None
+    assert error.value.__suppress_context__
 
     assert context.zone1.current_option == "L5"
     assert context.zone2.current_option == "L5"
@@ -601,7 +602,8 @@ async def test_rejected_queued_write(configuration_selects):
     with pytest.raises(HomeAssistantError) as error:
         await context.zone1.async_select_option("L6")
 
-    assert isinstance(error.value.__cause__, HeatmiControlValidationError)
+    assert error.value.__cause__ is None
+    assert error.value.__suppress_context__
 
     assert context.zone1.current_option is None
     assert context.zone1.options == RADIATOR_OPTIONS
