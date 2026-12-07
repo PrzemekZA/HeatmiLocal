@@ -68,7 +68,7 @@ class HeatmiClient:
 
         self._recent: OrderedDict[int, None] = OrderedDict()
         self._recent_external: OrderedDict[int, None] = OrderedDict()
-        self._zone1_limits_transition = None
+        self._zone_limits_transitions = {}
 
     async def start(self):
 
@@ -813,12 +813,12 @@ class HeatmiClient:
     async def _wait_for_zone_limits(self, zone_number, session_id):
         """Require fresh, mode-consistent limits after a local curve transition."""
         self._ensure_control_ready(session_id)
-        transition = self._zone1_limits_transition
-        if zone_number != 1 or transition is None:
+        transition = self._zone_limits_transitions.get(zone_number)
+        if transition is None:
             return
         transition_session, previous_update, curve_active = transition
         if transition_session != session_id:
-            self._zone1_limits_transition = None
+            self._zone_limits_transitions.pop(zone_number, None)
             return
         if curve_active is None:
             raise HeatmiControlConfirmationError("Heating curve outcome is unknown; refresh or reconnect before changing temperature.")
@@ -834,11 +834,11 @@ class HeatmiClient:
                         and type(minimum) is int and type(maximum) is int
                         and (minimum == maximum if curve_active else minimum < maximum)
                     ):
-                        self._zone1_limits_transition = None
+                        self._zone_limits_transitions.pop(zone_number, None)
                         return
                     await asyncio.sleep(self.ZONE_LIMITS_CHECK_INTERVAL)
         except TimeoutError as error:
-            raise HeatmiControlConfirmationError("Zone 1 limits not confirmed after heating curve change.") from error
+            raise HeatmiControlConfirmationError(f"Zone {zone_number} limits not confirmed after heating curve change.") from error
 
     async def _execute_zone_control(self, zone_number, enabled, temperature, session_id):
         if temperature is not None:
@@ -999,14 +999,16 @@ class HeatmiClient:
             )
 
         original_raw_value = parameter.raw_value
+        zone_number = HeatmiParameterWritePolicy.HEATING_CURVE_ZONES.get(parameter_id)
 
         # Do not write a parameter that already has the requested value.
 
         if original_raw_value == raw_value:
-            if parameter_id == 0x01B5 and self._zone1_limits_transition is not None:
-                transition_session, previous_update, expected = self._zone1_limits_transition
+            transition = self._zone_limits_transitions.get(zone_number)
+            if transition is not None:
+                transition_session, previous_update, expected = transition
                 if transition_session == session_id and expected is None:
-                    self._zone1_limits_transition = (session_id, previous_update, bool(raw_value))
+                    self._zone_limits_transitions[zone_number] = (session_id, previous_update, bool(raw_value))
 
             _LOGGER.debug(
                 "Parameter 0x%04X already has requested value %s.",
@@ -1041,10 +1043,10 @@ class HeatmiClient:
         )
 
         # Mark the outcome uncertain before transmission, including failed sends.
-        if parameter_id == 0x01B5:
-            previous_update = self.state.zone1.last_updated
-            previous_transition = self._zone1_limits_transition
-            self._zone1_limits_transition = (session_id, previous_update, None)
+        if zone_number is not None:
+            previous_update = self.state.get_zone(zone_number).last_updated
+            previous_transition = self._zone_limits_transitions.get(zone_number)
+            self._zone_limits_transitions[zone_number] = (session_id, previous_update, None)
 
         # The command is sent exactly once.
         # A communication failure does not prove that the write failed.
@@ -1128,14 +1130,14 @@ class HeatmiClient:
         # A valid readback always remains in the state, even when the
         # returned value differs from the requested value.
 
-        if parameter_id == 0x01B5:
+        if zone_number is not None:
             actual_curve = confirmed_parameter.raw_value
             if bool(original_raw_value) != bool(actual_curve) or (
                 previous_transition is not None and previous_transition[0] == session_id
             ):
-                self._zone1_limits_transition = (session_id, previous_update, bool(actual_curve))
+                self._zone_limits_transitions[zone_number] = (session_id, previous_update, bool(actual_curve))
             else:
-                self._zone1_limits_transition = None
+                self._zone_limits_transitions.pop(zone_number, None)
 
         if confirmed_parameter.raw_value != raw_value:
 
@@ -1207,15 +1209,14 @@ class HeatmiClient:
                 "Heating zone number must be an integer."
             )
 
-        # Zone 2 parameter writes have not yet been verified.
+        for parameter_id, zone in HeatmiParameterWritePolicy.HEATING_CURVE_ZONES.items():
+            if zone == zone_number:
+                await self.set_parameter(parameter_id, raw_value)
+                return
 
-        if zone_number != 1:
-
-            raise HeatmiControlValidationError(
-                f"Heating curve writes are not supported for zone {zone_number}."
-            )
-
-        await self.set_parameter(0x01B5, raw_value)
+        raise HeatmiControlValidationError(
+            f"Heating curve writes are not supported for zone {zone_number}."
+        )
 
     # ------------------------------------------------------------------
     # Initial synchronization

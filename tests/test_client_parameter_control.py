@@ -323,7 +323,7 @@ async def test_fresh_value_already_matches_request():
     [
         0x01B4,
         0x01B6,
-        0x01B7,
+        0x01B8,
         0x041D,
         0x0000,
         0xFFFF,
@@ -350,8 +350,8 @@ async def test_unsupported_parameter(parameter_id):
     "zone_number",
     [
         0,
-        2,
         3,
+        4,
         -1,
         True,
         False,

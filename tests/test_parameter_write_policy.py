@@ -67,6 +67,7 @@ def create_state(allowed_curves=FLOOR_CURVES):
         available=True,
         session_id=1,
         data=object(),
+        last_updated=None,
     )
 
     state.get_allowed_heating_curves.return_value = allowed_curves
@@ -137,11 +138,12 @@ def get_enum_dictionary(state):
 # ------------------------------------------------------------------
 
 
-def test_only_zone1_heating_curve_is_supported():
+def test_both_heating_curves_are_supported():
 
-    assert set(Policy.ALLOWED_PARAMETERS) == {PARAMETER_ID}
+    assert set(Policy.ALLOWED_PARAMETERS) == {PARAMETER_ID, 0x01B7}
 
     assert Policy.is_supported(PARAMETER_ID)
+    assert Policy.is_supported(0x01B7)
 
 
 def test_write_rule():
@@ -166,7 +168,7 @@ def test_whitelist_is_immutable():
     [
         0x01B4,
         0x01B6,
-        0x01B7,
+        0x01B8,
         0x041D,
         0x0000,
         0xFFFF,

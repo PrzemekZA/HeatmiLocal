@@ -1,3 +1,4 @@
+
 """Safety policy for Heatmi configuration parameter writes."""
 
 from dataclasses import dataclass
@@ -32,6 +33,18 @@ class HeatmiParameterWritePolicy:
             enum_dictionary_id=0x23,
             name="Zone 1 heating curve",
         ),
+        0x01B7: HeatmiParameterWriteRule(
+            parameter_id=0x01B7,
+            group_index=0,
+            parameter_index=28,
+            enum_dictionary_id=0x23,
+            name="Zone 2 heating curve",
+        ),
+    })
+
+    HEATING_CURVE_ZONES = MappingProxyType({
+        0x01B5: 1,
+        0x01B7: 2,
     })
 
     @classmethod
@@ -92,10 +105,7 @@ class HeatmiParameterWritePolicy:
                 "Parameter group is not available in the current session."
             )
 
-        parameter = state.get_parameter(
-            rule.group_index,
-            rule.parameter_index,
-        )
+        parameter = state.get_parameter(rule.group_index, rule.parameter_index)
 
         if parameter is None:
 
@@ -177,9 +187,7 @@ class HeatmiParameterWritePolicy:
 
         configuration = resolver.dictionary.configuration.configuration
 
-        items = configuration.enum_dictionaries.get(
-            rule.enum_dictionary_id, ()
-        )
+        items = configuration.enum_dictionaries.get(rule.enum_dictionary_id, ())
 
         if not any(item.index == raw_value for item in items):
 
@@ -189,9 +197,11 @@ class HeatmiParameterWritePolicy:
 
         # Additional parameter-specific safety rules.
 
-        if parameter_id == 0x01B5:
+        zone_number = cls.HEATING_CURVE_ZONES.get(parameter_id)
 
-            cls._validate_zone1_heating_curve(state, raw_value)
+        if zone_number is not None:
+
+            cls._validate_heating_curve(state, zone_number, raw_value)
 
         else:
 
@@ -202,13 +212,14 @@ class HeatmiParameterWritePolicy:
         return rule
 
     @staticmethod
-    def _validate_zone1_heating_curve(
+    def _validate_heating_curve(
         state: HeatmiState,
+        zone_number: int,
         raw_value: int,
     ) -> None:
         """Validate the heating curve against the current emitter type."""
 
-        section = state.get_zone(1)
+        section = state.get_zone(zone_number)
 
         if (
             not section.available
@@ -217,10 +228,10 @@ class HeatmiParameterWritePolicy:
         ):
 
             raise HeatmiNotReadyError(
-                "Heating zone 1 state is not available."
+                f"Heating zone {zone_number} state is not available."
             )
 
-        allowed_values = state.get_allowed_heating_curves(1)
+        allowed_values = state.get_allowed_heating_curves(zone_number)
 
         if not allowed_values:
 

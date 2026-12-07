@@ -333,4 +333,4 @@ async def test_parameter_write_does_not_send_after_generator_failure(client):
 
     assert client._recent == original_history
     assert client._active_tx is None
-    assert client._zone1_limits_transition is None
+    assert not client._zone_limits_transitions
