@@ -31,6 +31,9 @@ def page(browser):
     page.add_script_tag(path=str(SCRIPT))
     page.evaluate('''() => {
       window.calls = [];
+      window.shortcutStorage = {};
+      window.wsCalls = [];
+      window.rejectStorage = false;
       window.rejectCommand = false;
       window.holdCommand = false;
       window.hass = {
@@ -39,6 +42,13 @@ def page(browser):
           "climate.zone1": {entity_id:"climate.zone1",state:"heat",attributes:{friendly_name:"Strefa 1",heatmi_thermostat:true,target_water_temperature:31,heating_active:false,manual_temperature_available:false,min_temp:31,max_temp:31,preset_modes:["Wył.","Krzywa5(L)"],preset_mode:"Krzywa5(L)",heating_curve:"Krzywa5(L)"}},
           "water_heater.dhw": {entity_id:"water_heater.dhw",state:"on",attributes:{friendly_name:"CWU",heatmi_thermostat:true,target_water_temperature:51,current_temperature:43,heating_active:true,manual_temperature_available:true,min_temp:20,max_temp:60}},
           "climate.other": {entity_id:"climate.other",state:"heat",attributes:{friendly_name:"Other"}}
+        },
+        callWS: async msg => {
+          window.wsCalls.push(msg);
+          if(window.rejectStorage) throw new Error("storage failure");
+          if(msg.type.endsWith("/get")) return [...(shortcutStorage[msg.entity_id] || [])];
+          if(JSON.stringify(msg.expected)!==JSON.stringify(shortcutStorage[msg.entity_id]||[])) throw new Error("conflict");
+          shortcutStorage[msg.entity_id]=[...msg.values];return [...msg.values];
         },
         callService: async (...args) => { window.calls.push(args); if(window.holdCommand) await new Promise(resolve => window.finishCommand=resolve); if(window.rejectCommand) throw new Error("failure"); }
       };
@@ -144,3 +154,159 @@ def test_editor_uses_entity_id_not_display_name(page):
     expect(editor.locator("select option")).to_have_count(3)
     editor.locator("select").select_option("water_heater.dhw")
     assert page.evaluate("window.config") == {"entity": "water_heater.dhw"}
+
+
+def dial_point(card, value, minimum=20, maximum=60):
+    return card.locator("#scale").evaluate('''(svg, args) => {
+      const a=(135+(args[0]-args[1])/(args[2]-args[1])*270)*Math.PI/180;
+      const p=new DOMPoint(180+137*Math.cos(a),172+137*Math.sin(a)).matrixTransform(svg.getScreenCTM());return [p.x,p.y];
+    }''', [value, minimum, maximum])
+
+
+def test_circle_geometry_and_markers(page):
+    card = mount(page, "water_heater.dhw")
+    expect(card.locator("#targetMarker")).to_be_visible()
+    expect(card.locator("#currentMarker")).to_be_visible()
+    assert card.locator("#track").get_attribute("d").split()[4:9] == ["137", "137", "0", "1", "1"]
+    assert card.locator("#ticks text").count() >= 5
+    assert card.locator("#scale").evaluate('''svg => {const m=svg.getScreenCTM();return Math.abs(m.a-m.d)<0.001;}''')
+    page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.current_temperature=51;update();}''')
+    assert card.locator("#targetMarker").get_attribute("cy") != card.locator("#currentMarker").get_attribute("cy")
+
+
+def test_drag_previews_and_sends_only_one_final_write(page):
+    card = mount(page, "water_heater.dhw")
+    x, y = dial_point(card, 51)
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(*dial_point(card, 45), steps=6)
+    expect(card.locator("#target")).to_have_text("45 °C")
+    assert page.evaluate("calls") == []
+    page.mouse.move(*dial_point(card, 55), steps=6)
+    expect(card.locator("#target")).to_have_text("55 °C")
+    page.mouse.up()
+    assert page.evaluate("calls") == [["water_heater", "set_temperature", {"entity_id": "water_heater.dhw", "temperature": 55}]]
+    expect(card.locator("#target")).to_have_text("51 °C")
+
+
+def test_click_track_and_keyboard(page):
+    card = mount(page, "water_heater.dhw")
+    page.mouse.click(*dial_point(card, 46))
+    card.locator("#scale").press("End")
+    assert [c[2]["temperature"] for c in page.evaluate("calls")] == [46, 60]
+
+
+def test_drag_cancels_when_connection_lost(page):
+    card = mount(page, "water_heater.dhw")
+    page.mouse.move(*dial_point(card, 51))
+    page.mouse.down()
+    page.mouse.move(*dial_point(card, 55))
+    page.evaluate('''() => {hass.states["water_heater.dhw"].state="unavailable";update();}''')
+    page.mouse.up()
+    assert page.evaluate("calls") == []
+    expect(card.locator("#target")).to_have_text("—")
+
+
+def test_drag_cancels_when_curve_blocks_control(page):
+    card = mount(page, "climate.zone1")
+    page.evaluate('''() => {Object.assign(hass.states["climate.zone1"].attributes,{preset_mode:"Wył.",heating_curve:"Wył.",manual_temperature_available:true,min_temp:20,max_temp:45});update();}''')
+    page.mouse.move(*dial_point(card, 31, 20, 45))
+    page.mouse.down()
+    page.mouse.move(*dial_point(card, 34, 20, 45))
+    page.evaluate('''() => {Object.assign(hass.states["climate.zone1"].attributes,{heating_curve:"Krzywa5(L)",manual_temperature_available:false,min_temp:31,max_temp:31});update();}''')
+    page.mouse.up()
+    assert page.evaluate("calls") == []
+    expect(card.locator("#scale")).to_have_attribute("aria-disabled", "true")
+    expect(card.locator("#target")).to_have_text("31 °C")
+    expect(card.locator("#targetMarker")).to_be_hidden()
+
+
+def test_shortcuts_edit_persist_order_and_apply(page):
+    card = mount(page, "water_heater.dhw")
+    card.locator("#editShortcuts").click()
+    for value in (45, 50, 55):
+        card.locator("#shortcutInput").fill(str(value))
+        card.locator("#addShortcut").click()
+    card.get_by_role("button", name="Przesuń wyżej: 55 °C").click()
+    card.get_by_role("button", name="Usuń: 45 °C").click()
+    card.locator("#saveShortcuts").click()
+    expect(card.locator("#shortcutEditor")).to_be_hidden()
+    assert page.evaluate('shortcutStorage["water_heater.dhw"]') == [55, 50]
+    assert page.evaluate("calls") == []
+    page.evaluate('''() => {document.querySelector("heatmi-thermostat-card").remove();mountCard("water_heater.dhw");}''')
+    expect(card.locator("#shortcutButtons button")).to_have_text(["55 °C", "50 °C"])
+    card.locator("#shortcutButtons button").first.click()
+    assert page.evaluate("calls")[0][2]["temperature"] == 55
+
+
+def test_shortcuts_invalid_and_locked(page):
+    page.evaluate('''() => {shortcutStorage["climate.zone1"]=[25,30];}''')
+    card = mount(page, "climate.zone1")
+    expect(card.locator("#shortcutButtons button")).to_have_count(2)
+    expect(card.locator("#shortcutButtons button").first).to_be_disabled()
+    card.locator("#editShortcuts").click()
+    expect(card.locator("#shortcutInput")).to_be_disabled()
+    card.locator("#cancelShortcuts").click()
+    page.evaluate('''() => {Object.assign(hass.states["climate.zone1"].attributes,{heating_curve:"Wył.",manual_temperature_available:true,min_temp:28,max_temp:45});update();}''')
+    expect(card.locator("#shortcutButtons button").first).to_be_disabled()
+    expect(card.locator("#shortcutButtons button").last).to_be_enabled()
+    card.locator("#editShortcuts").click()
+    for value in (25, 30, 28.5, 46):
+        card.locator("#shortcutInput").fill(str(value))
+        expect(card.locator("#addShortcut")).to_be_disabled()
+
+
+def test_shortcut_save_failure_preserves_draft(page):
+    card = mount(page, "water_heater.dhw")
+    card.locator("#editShortcuts").click()
+    card.locator("#shortcutInput").fill("55")
+    card.locator("#addShortcut").click()
+    page.evaluate("rejectStorage=true")
+    card.locator("#saveShortcuts").click()
+    expect(card.locator("#shortcutStatus")).to_contain_text("Nie można")
+    expect(card.locator("#shortcutEditor")).to_be_visible()
+    assert page.evaluate("calls") == []
+
+
+def test_fahrenheit_scale_uses_native_integer_steps(page):
+    page.evaluate('''() => {hass.config.unit_system.temperature="°F";Object.assign(hass.states["water_heater.dhw"].attributes,{heatmi_min_temperature:20,heatmi_max_temperature:60,min_temp:68,max_temp:140,current_temperature:109.4});}''')
+    card = mount(page, "water_heater.dhw")
+    expect(card.locator("#target")).to_have_text("123,8 °F")
+    page.mouse.click(*dial_point(card, 55))
+    assert page.evaluate("calls")[0][2]["temperature"] == 131
+
+
+def test_touch_drag_and_cancel(browser):
+    page = browser.new_page(has_touch=True, is_mobile=True, viewport={"width": 420, "height": 800})
+    try:
+        page.set_content('<meta name="viewport" content="width=device-width, initial-scale=1"><body></body>')
+        page.add_script_tag(path=str(SCRIPT))
+        page.evaluate('''() => {
+          window.calls=[];
+          const entity_id="water_heater.dhw";
+          const card=document.createElement("heatmi-thermostat-card");
+          card.setConfig({entity:entity_id});
+          card.hass={language:"pl",config:{unit_system:{temperature:"°C"}},states:{[entity_id]:{entity_id,state:"on",attributes:{heatmi_thermostat:true,target_water_temperature:51,current_temperature:43,heating_active:true,manual_temperature_available:true,min_temp:20,max_temp:60}}},callService:async(...a)=>calls.push(a)};
+          document.body.append(card);
+        }''')
+        card = page.locator("heatmi-thermostat-card")
+        cdp = page.context.new_cdp_session(page)
+        def touch(kind, value=None):
+            points = []
+            if value is not None:
+                x, y = dial_point(card, value)
+                points = [{"x": x, "y": y}]
+            cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+        touch("touchStart", 51)
+        touch("touchMove", 55)
+        expect(card.locator("#target")).to_have_text("55 °C")
+        assert page.evaluate("calls") == []
+        touch("touchEnd")
+        assert page.evaluate("calls")[0][2]["temperature"] == 55
+        touch("touchStart", 51)
+        touch("touchMove", 48)
+        touch("touchCancel")
+        expect(card.locator("#target")).to_have_text("51 °C")
+        assert len(page.evaluate("calls")) == 1
+    finally:
+        page.close()

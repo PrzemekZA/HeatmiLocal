@@ -55,6 +55,12 @@
           },
           "preset_mode": {
             "name": "Heating curve"
+          },
+          "heatmi_min_temperature": {
+            "name": "Minimum water temperature (°C)"
+          },
+          "heatmi_max_temperature": {
+            "name": "Maximum water temperature (°C)"
           }
         }
       },
@@ -75,6 +81,12 @@
           },
           "preset_mode": {
             "name": "Heating curve"
+          },
+          "heatmi_min_temperature": {
+            "name": "Minimum water temperature (°C)"
+          },
+          "heatmi_max_temperature": {
+            "name": "Maximum water temperature (°C)"
           }
         }
       }
@@ -95,6 +107,12 @@
           },
           "manual_temperature_available": {
             "name": "Manual temperature adjustment"
+          },
+          "heatmi_min_temperature": {
+            "name": "Minimum water temperature (°C)"
+          },
+          "heatmi_max_temperature": {
+            "name": "Maximum water temperature (°C)"
           }
         }
       }

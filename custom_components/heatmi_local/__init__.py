@@ -29,6 +29,9 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         from homeassistant.components.http import StaticPathConfig
         from homeassistant.components.panel_custom import async_register_panel
 
+        from .temperature_shortcuts import async_setup_shortcuts
+
+        async_setup_shortcuts(hass)
         await hass.http.async_register_static_paths([StaticPathConfig(url, str(path), False)])
         add_extra_js_url(hass, url)
         await async_register_panel(

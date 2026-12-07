@@ -119,6 +119,8 @@ class HeatmiWaterHeaterEntity(HeatmiEntity, WaterHeaterEntity):
         return {
             "heatmi_thermostat": True,
             "target_water_temperature": dhw.target_temperature if dhw is not None else None,
+            "heatmi_min_temperature": dhw.min_temperature if dhw is not None else None,
+            "heatmi_max_temperature": dhw.max_temperature if dhw is not None else None,
             "heating_active": dhw.heating_active if dhw is not None else None,
             "manual_temperature_available": dhw is not None and dhw.min_temperature < dhw.max_temperature,
         }

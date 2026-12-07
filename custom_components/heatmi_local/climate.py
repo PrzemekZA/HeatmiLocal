@@ -192,6 +192,8 @@ class HeatmiClimateEntity(HeatmiEntity, ClimateEntity):
         return {
             "heatmi_thermostat": True,
             "target_water_temperature": zone.target_temperature if zone is not None else None,
+            "heatmi_min_temperature": zone.min_temperature if zone is not None else None,
+            "heatmi_max_temperature": zone.max_temperature if zone is not None else None,
             "heating_active": zone.heating_active if zone is not None else None,
             "manual_temperature_available": self.manual_temperature_available,
             "heating_curve": get_configuration_enum_name(self._curve_options(), parameter.raw_value) if parameter is not None else None,

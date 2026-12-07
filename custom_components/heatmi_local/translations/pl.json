@@ -55,6 +55,12 @@
           },
           "preset_mode": {
             "name": "Krzywa grzewcza"
+          },
+          "heatmi_min_temperature": {
+            "name": "Minimalna temperatura wody (°C)"
+          },
+          "heatmi_max_temperature": {
+            "name": "Maksymalna temperatura wody (°C)"
           }
         }
       },
@@ -75,6 +81,12 @@
           },
           "preset_mode": {
             "name": "Krzywa grzewcza"
+          },
+          "heatmi_min_temperature": {
+            "name": "Minimalna temperatura wody (°C)"
+          },
+          "heatmi_max_temperature": {
+            "name": "Maksymalna temperatura wody (°C)"
           }
         }
       }
@@ -95,6 +107,12 @@
           },
           "manual_temperature_available": {
             "name": "Ręczna regulacja temperatury"
+          },
+          "heatmi_min_temperature": {
+            "name": "Minimalna temperatura wody (°C)"
+          },
+          "heatmi_max_temperature": {
+            "name": "Maksymalna temperatura wody (°C)"
           }
         }
       }
