@@ -265,6 +265,11 @@
       "config_01b7": {
         "name": "Zone 2 heating curve"
       }
+    },
+    "button": {
+      "refresh_parameters": {
+        "name": "Refresh configuration parameters"
+      }
     }
   }
 }

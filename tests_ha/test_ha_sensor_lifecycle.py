@@ -97,9 +97,10 @@ async def test_all_platforms_coexist(hass, full_entry):
         "water_heater": 1,
         "sensor": 38,
         "binary_sensor": 3,
+        "button": 1,
     }
 
-    assert sum(counts.values()) == 44
+    assert sum(counts.values()) == 45
 
 
 async def test_all_entities_share_one_device(hass, full_entry):
@@ -112,7 +113,7 @@ async def test_all_entities_share_one_device(hass, full_entry):
     entities = get_registry_entries(hass, full_entry)
 
     assert len(devices) == 1
-    assert len(entities) == 44
+    assert len(entities) == 45
 
     device = devices[0]
 
@@ -131,7 +132,7 @@ async def test_all_entities_enabled_by_default(hass, full_entry):
 
     entities = get_registry_entries(hass, full_entry)
 
-    assert len(entities) == 44
+    assert len(entities) == 45
 
     for entity in entities:
 
@@ -152,7 +153,7 @@ async def test_all_unique_ids_are_distinct(hass, full_entry):
         for entity in entities
     }
 
-    assert len(unique_ids) == 44
+    assert len(unique_ids) == 45
 
     prefix = f"{full_entry.data[CONF_DEVICE_ID]}_"
 
@@ -184,7 +185,7 @@ async def test_repeated_reports_do_not_duplicate_entities(
 
     after = get_registered_ids(hass, full_entry)
 
-    assert len(after) == 44
+    assert len(after) == 45
     assert before == after
 
 
@@ -274,7 +275,7 @@ async def test_all_entities_unavailable_after_disconnect(
 
     await hass.async_block_till_done()
 
-    assert len(registered_ids) == 44
+    assert len(registered_ids) == 45
 
     for entity_id in registered_ids.values():
 
@@ -370,7 +371,7 @@ async def test_all_entity_ids_preserved_after_reload(
 
     after = get_registered_ids(hass, full_entry)
 
-    assert len(after) == 44
+    assert len(after) == 45
     assert before == after
 
     for entity_id in after.values():
@@ -386,6 +387,7 @@ async def test_all_entity_ids_preserved_after_reload(
         ("sensor", "sys_001"),
         ("sensor", "module_016D"),
         ("binary_sensor", "zone1_heating_active"),
+        ("button", "refresh_parameters"),
     ],
 )
 async def test_custom_entity_name_preserved_after_reload(
@@ -434,6 +436,7 @@ async def test_custom_entity_name_preserved_after_reload(
         ("sensor", "sys_001"),
         ("sensor", "module_016D"),
         ("binary_sensor", "zone1_heating_active"),
+        ("button", "refresh_parameters"),
     ],
 )
 async def test_custom_entity_id_preserved_after_reload(
@@ -484,6 +487,7 @@ async def test_custom_entity_id_preserved_after_reload(
         ("sensor", "sys_001"),
         ("sensor", "module_016D"),
         ("binary_sensor", "zone1_heating_active"),
+        ("button", "refresh_parameters"),
     ],
 )
 async def test_user_disabled_entity_preserved_after_reload(
@@ -522,7 +526,7 @@ async def test_user_disabled_entity_preserved_after_reload(
 
     assert hass.states.get(entity_id) is None
 
-    assert len(get_registry_entries(hass, full_entry)) == 44
+    assert len(get_registry_entries(hass, full_entry)) == 45
 
     for other in get_registry_entries(hass, full_entry):
 
@@ -643,7 +647,7 @@ async def test_repeated_reload_does_not_accumulate_listeners(
 
         assert len(
             get_registry_entries(hass, full_entry)
-        ) == 44
+        ) == 45
 
 
 @pytest.fixture
@@ -672,8 +676,8 @@ async def test_two_devices_have_independent_entities(
     first_ids = get_registered_ids(hass, full_entry)
     second_ids = get_registered_ids(hass, second_full_entry)
 
-    assert len(first_ids) == 44
-    assert len(second_ids) == 44
+    assert len(first_ids) == 45
+    assert len(second_ids) == 45
 
     assert not set(first_ids).intersection(second_ids)
 

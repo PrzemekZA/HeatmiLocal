@@ -265,6 +265,11 @@
       "config_01b7": {
         "name": "Krzywa grzewcza strefy 2"
       }
+    },
+    "button": {
+      "refresh_parameters": {
+        "name": "Odśwież parametry konfiguracyjne"
+      }
     }
   }
 }

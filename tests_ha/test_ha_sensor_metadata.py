@@ -468,3 +468,24 @@ def test_configuration_select_translation_names():
     assert english["config_01b7"]["name"] == "Zone 2 heating curve"
     assert polish["config_01b5"]["name"] == "Krzywa grzewcza strefy 1"
     assert polish["config_01b7"]["name"] == "Krzywa grzewcza strefy 2"
+
+
+@pytest.mark.parametrize("relative_path", TRANSLATION_FILES)
+def test_refresh_button_translations(relative_path):
+    """Check the refresh button translation structure."""
+
+    buttons = load_translation(relative_path)["entity"]["button"]
+
+    assert set(buttons) == {"refresh_parameters"}
+    assert set(buttons["refresh_parameters"]) == {"name"}
+    assert buttons["refresh_parameters"]["name"].strip()
+
+
+def test_refresh_button_translation_names():
+    """Check the English and Polish refresh button names."""
+
+    english = load_translation("translations/en.json")["entity"]["button"]
+    polish = load_translation("translations/pl.json")["entity"]["button"]
+
+    assert english["refresh_parameters"]["name"] == "Refresh configuration parameters"
+    assert polish["refresh_parameters"]["name"] == "Odśwież parametry konfiguracyjne"

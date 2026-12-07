@@ -452,7 +452,7 @@ async def test_no_duplicate_basic_sensors(hass, sensor_entry):
         )
     }
 
-    assert len(before) == 9
+    assert len(before) == 10
 
     for _ in range(5):
 

@@ -212,7 +212,7 @@ async def test_no_duplicate_entities(hass, ready_entry):
         ready_entry.entry_id,
     )
 
-    assert len(before) == 9
+    assert len(before) == 10
 
     for _ in range(5):
 
@@ -230,7 +230,7 @@ async def test_no_duplicate_entities(hass, ready_entry):
         ready_entry.entry_id,
     )
 
-    assert len(after) == 9
+    assert len(after) == 10
 
     assert {item.entity_id for item in before} == {
         item.entity_id for item in after
@@ -251,7 +251,7 @@ async def test_entities_share_device(hass, ready_entry):
         ready_entry.entry_id,
     )
 
-    assert len(entities) == 9
+    assert len(entities) == 10
     assert len(devices) == 1
 
     assert all(
@@ -937,6 +937,7 @@ async def test_entity_cleanup_on_unload(hass, ready_entry):
         get_entity_id(hass, ready_entry, "climate", "zone1"),
         get_entity_id(hass, ready_entry, "climate", "zone2"),
         get_entity_id(hass, ready_entry, "water_heater", "dhw"),
+        get_entity_id(hass, ready_entry, "button", "refresh_parameters"),
     ]
 
     assert await hass.config_entries.async_unload(
@@ -963,6 +964,7 @@ async def test_entity_ids_preserved_after_reload(
         get_entity_id(hass, ready_entry, "climate", "zone1"),
         get_entity_id(hass, ready_entry, "climate", "zone2"),
         get_entity_id(hass, ready_entry, "water_heater", "dhw"),
+        get_entity_id(hass, ready_entry, "button", "refresh_parameters"),
     ]
 
     old_coordinator = ready_entry.runtime_data
@@ -989,6 +991,7 @@ async def test_entity_ids_preserved_after_reload(
         get_entity_id(hass, ready_entry, "climate", "zone1"),
         get_entity_id(hass, ready_entry, "climate", "zone2"),
         get_entity_id(hass, ready_entry, "water_heater", "dhw"),
+        get_entity_id(hass, ready_entry, "button", "refresh_parameters"),
     ]
 
     assert old_ids == new_ids

@@ -178,7 +178,7 @@ async def test_only_available_module_sensors_created(
         registry, module_entry.entry_id
     )
 
-    assert len(entries) == 28
+    assert len(entries) == 29
 
     for parameter_id in AVAILABLE_IDS:
         assert get_module_entity_id(
@@ -473,7 +473,7 @@ async def test_no_duplicate_module_sensors(hass, module_entry):
         )
     }
 
-    assert len(before) == 28
+    assert len(before) == 29
 
     for _ in range(5):
         publish_module(module_entry, create_module_parameters())

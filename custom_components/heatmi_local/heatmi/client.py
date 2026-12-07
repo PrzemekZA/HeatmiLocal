@@ -69,6 +69,7 @@ class HeatmiClient:
         self._recent: OrderedDict[int, None] = OrderedDict()
         self._recent_external: OrderedDict[int, None] = OrderedDict()
         self._zone_limits_transitions = {}
+        self._parameter_refresh_in_progress = False
 
     async def start(self):
 
@@ -474,6 +475,9 @@ class HeatmiClient:
 
         async def run():
 
+            if not self.state.is_connected or self._lost.is_set() or self.state.session_id != session:
+                raise HeatmiNotReadyError("Heatmi read belongs to an inactive session.")
+
             try:
 
                 return await operation()
@@ -512,6 +516,45 @@ class HeatmiClient:
             priority,
             require_fresh=require_fresh,
         )
+
+    async def refresh_all_parameter_groups(self) -> None:
+        """Refresh all configuration groups sequentially in the current session."""
+
+        session_id = self.state.session_id
+        self._ensure_control_ready(session_id)
+
+        if self._parameter_refresh_in_progress:
+            raise RuntimeError("Configuration parameter refresh is already in progress.")
+
+        self._parameter_refresh_in_progress = True
+
+        try:
+            if self.resolver is None:
+                raise HeatmiNotReadyError("Configuration dictionary is not available.")
+
+            indices = tuple(group.index for group in self.resolver.dictionary.configuration.configuration.groups)
+            if not indices:
+                raise HeatmiNotReadyError("Configuration parameter groups are not available.")
+
+            errors = []
+
+            for index in indices:
+                self._ensure_control_ready(session_id)
+
+                try:
+                    await self.read_parameter_group(index, Priority.MANUAL_REFRESH, require_fresh=True)
+                except Exception as error:
+                    self._ensure_control_ready(session_id)
+                    errors.append(error)
+                    _LOGGER.warning("Manual refresh of parameter group %s failed: %s", index, error)
+
+                self._ensure_control_ready(session_id)
+
+            if errors:
+                raise ExceptionGroup("Configuration parameter refresh failed for one or more groups.", errors)
+
+        finally:
+            self._parameter_refresh_in_progress = False
 
     # ------------------------------------------------------------------
     # Common control operations

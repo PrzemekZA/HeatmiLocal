@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = ("climate", "water_heater", "sensor", "binary_sensor", "select")
+PLATFORMS = ("climate", "water_heater", "sensor", "binary_sensor", "select", "button")
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
