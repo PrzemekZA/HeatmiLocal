@@ -64,6 +64,9 @@
           },
           "heatmi_max_temperature": {
             "name": "Maksymalna temperatura wody (°C)"
+          },
+          "heating_emitter_type": {
+            "name": "Typ odbiornika"
           }
         }
       },
@@ -93,6 +96,9 @@
           },
           "heatmi_max_temperature": {
             "name": "Maksymalna temperatura wody (°C)"
+          },
+          "heating_emitter_type": {
+            "name": "Typ odbiornika"
           }
         }
       }

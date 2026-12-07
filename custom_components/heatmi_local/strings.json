@@ -64,6 +64,9 @@
           },
           "heatmi_max_temperature": {
             "name": "Maximum water temperature (°C)"
+          },
+          "heating_emitter_type": {
+            "name": "Heating emitter type"
           }
         }
       },
@@ -93,6 +96,9 @@
           },
           "heatmi_max_temperature": {
             "name": "Maximum water temperature (°C)"
+          },
+          "heating_emitter_type": {
+            "name": "Heating emitter type"
           }
         }
       }

@@ -5,6 +5,8 @@ const LABELS = {
 };
 Object.assign(LABELS.en, { shortcuts: "Quick settings", edit: "Edit", add: "Add", save: "Save", cancel: "Cancel", remove: "Remove", up: "Move up", down: "Move down", empty: "No shortcuts configured", storageError: "Unable to read or save shortcuts. Reopen the editor to refresh.", rangeUnknown: "No adjustable range reported", shortcutInput: "New shortcut (°C)", preview: "Preview", currentMarker: "Current", targetMarker: "Target", loading: "Loading shortcuts…" });
 Object.assign(LABELS.pl, { shortcuts: "Szybkie ustawienia", edit: "Edytuj", add: "Dodaj", save: "Zapisz", cancel: "Anuluj", remove: "Usuń", up: "Przesuń wyżej", down: "Przesuń niżej", empty: "Brak skonfigurowanych skrótów", storageError: "Nie można odczytać lub zapisać skrótów. Otwórz ponownie edytor, aby odświeżyć dane.", rangeUnknown: "Brak zakresu ręcznej regulacji", shortcutInput: "Nowy skrót (°C)", preview: "Podgląd", currentMarker: "Aktualna", targetMarker: "Zadana", loading: "Wczytywanie skrótów…" });
+Object.assign(LABELS.en, { floorHeating: "Underfloor heating", radiator: "Radiator", convector: "Convector", dhw: "Domestic hot water", unknownEmitter: "Unknown emitter" });
+Object.assign(LABELS.pl, { floorHeating: "Ogrzewanie podłogowe", radiator: "Kaloryfer", convector: "Konwektor", dhw: "Ciepła woda użytkowa", unknownEmitter: "Nieznany typ odbiornika" });
 const labels = (hass) => LABELS[hass?.language?.toLowerCase().startsWith("pl") ? "pl" : "en"];
 const isHeatmi = (state) => Boolean(state?.attributes?.heatmi_thermostat && /^(climate|water_heater)\./.test(state.entity_id));
 const isNumber = (n) => typeof n === "number" && Number.isFinite(n);
@@ -62,7 +64,13 @@ class HeatmiThermostatCard extends HTMLElement {
       .shortcut-status { color:var(--error-color,#b00020); font-size:.85rem; } .shortcut-actions { display:flex; justify-content:flex-end; gap:8px; }
       .label,.hint { font-size:.85rem; color:var(--secondary-text-color); }
       .value { font-size:2.5rem; font-weight:500; line-height:1.3; }
-      .activity { font-weight:500; margin:5px 0; } .dial[data-active="true"] .activity { color:var(--heatmi-heating-color,#e68b56); }
+      .emitter-icon { position:absolute; top:64%; left:50%; transform:translateX(-50%); width:18%; aspect-ratio:1; background-color:var(--heatmi-emitter-off-color,#929292); mask-repeat:no-repeat; mask-size:contain; mask-position:center; -webkit-mask-repeat:no-repeat; -webkit-mask-size:contain; -webkit-mask-position:center; }
+      .emitter-icon[data-status="idle"] { background-color:var(--heatmi-emitter-idle-color,#16a34a); }
+      .emitter-icon[data-status="heating"] { background-color:var(--heatmi-emitter-heating-color,#e32636); }
+      .emitter-icon[data-kind="floor_heating"] { mask-image:url('/heatmi_local/icons/floor_heating.svg'); -webkit-mask-image:url('/heatmi_local/icons/floor_heating.svg'); }
+      .emitter-icon[data-kind="radiator"] { mask-image:url('/heatmi_local/icons/radiator.svg'); -webkit-mask-image:url('/heatmi_local/icons/radiator.svg'); }
+      .emitter-icon[data-kind="dhw"] { mask-image:url('/heatmi_local/icons/dhw.svg'); -webkit-mask-image:url('/heatmi_local/icons/dhw.svg'); }
+      .emitter-icon[data-kind="unknown"] { mask-image:url('/heatmi_local/icons/unknown.svg'); -webkit-mask-image:url('/heatmi_local/icons/unknown.svg'); }
       .controls { display:flex; align-items:center; justify-content:center; gap:12px; margin:8px 0 14px; }
       button, select { font:inherit; color:var(--primary-text-color); background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:8px; min-height:40px; padding:7px 12px; }
       button { min-width:44px; cursor:pointer; } button:disabled, select:disabled { opacity:.45; cursor:default; }
@@ -70,7 +78,7 @@ class HeatmiThermostatCard extends HTMLElement {
       .mode { display:flex; gap:8px; } .mode button { flex:1; } .row { margin-top:14px; } select { width:100%; box-sizing:border-box; margin-top:4px; }
       .status { min-height:1.1em; margin-top:8px; color:var(--secondary-text-color); } .status.error { color:var(--error-color,#b00020); }
       [hidden] { display:none !important; }
-    </style><ha-card><h2 id="title"></h2><div class="dial" id="dial"><svg id="scale" viewBox="0 0 360 320" preserveAspectRatio="xMidYMid meet" role="slider" tabindex="-1"><path id="track" class="track"/><path id="fill" class="fill"/><g id="ticks" class="ticks"/><circle id="currentMarker" class="current-marker" r="7" hidden/><path id="hit" class="hit"/><circle id="targetMarker" class="target-marker" r="13" hidden/></svg><div class="dial-center"><span class="label" id="targetLabel"></span><span class="value" id="target"></span><span id="current" class="hint"></span><span class="activity" id="activity"></span></div></div><div class="legend" id="legend"><span><i class="dot"></i><span id="currentLegend"></span></span><span><i class="dot target"></i><span id="targetLegend"></span></span></div><div class="controls"><button id="minus" type="button">−</button><span class="hint" id="lock"></span><button id="plus" type="button">+</button></div><div class="mode"><button id="off" type="button"></button><button id="on" type="button"></button></div><div class="row" id="curveRow"><label for="curve" id="curveLabel"></label><select id="curve"></select><div id="reported" class="hint"></div></div><section class="shortcuts"><div class="shortcut-head"><strong id="shortcutLabel"></strong><button id="editShortcuts" type="button"></button></div><div id="shortcutButtons" class="shortcut-buttons"></div><div id="shortcutEmpty" class="hint"></div><div id="shortcutEditor" class="shortcut-edit" hidden><div id="shortcutItems"></div><div class="shortcut-add"><label><span id="shortcutInputLabel"></span><input id="shortcutInput" type="number" step="1" inputmode="numeric"/></label><button id="addShortcut" type="button"></button></div><div class="shortcut-actions"><button id="cancelShortcuts" type="button"></button><button id="saveShortcuts" type="button"></button></div></div><div id="shortcutStatus" class="shortcut-status" role="status" aria-live="polite"></div></section><div id="status" class="status" role="status" aria-live="polite"></div></ha-card>`;
+    </style><ha-card><h2 id="title"></h2><div class="dial" id="dial"><svg id="scale" viewBox="0 0 360 320" preserveAspectRatio="xMidYMid meet" role="slider" tabindex="-1"><path id="track" class="track"/><path id="fill" class="fill"/><g id="ticks" class="ticks"/><circle id="currentMarker" class="current-marker" r="7" hidden/><path id="hit" class="hit"/><circle id="targetMarker" class="target-marker" r="13" hidden/></svg><div class="dial-center"><span class="label" id="targetLabel"></span><span class="value" id="target"></span><span id="current" class="hint"></span></div><span class="emitter-icon" id="emitterIcon" role="img"></span></div><div class="legend" id="legend"><span><i class="dot"></i><span id="currentLegend"></span></span><span><i class="dot target"></i><span id="targetLegend"></span></span></div><div class="controls"><button id="minus" type="button">−</button><span class="hint" id="lock"></span><button id="plus" type="button">+</button></div><div class="mode"><button id="off" type="button"></button><button id="on" type="button"></button></div><div class="row" id="curveRow"><label for="curve" id="curveLabel"></label><select id="curve"></select><div id="reported" class="hint"></div></div><section class="shortcuts"><div class="shortcut-head"><strong id="shortcutLabel"></strong><button id="editShortcuts" type="button"></button></div><div id="shortcutButtons" class="shortcut-buttons"></div><div id="shortcutEmpty" class="hint"></div><div id="shortcutEditor" class="shortcut-edit" hidden><div id="shortcutItems"></div><div class="shortcut-add"><label><span id="shortcutInputLabel"></span><input id="shortcutInput" type="number" step="1" inputmode="numeric"/></label><button id="addShortcut" type="button"></button></div><div class="shortcut-actions"><button id="cancelShortcuts" type="button"></button><button id="saveShortcuts" type="button"></button></div></div><div id="shortcutStatus" class="shortcut-status" role="status" aria-live="polite"></div></section><div id="status" class="status" role="status" aria-live="polite"></div></ha-card>`;
     this._get("minus").addEventListener("click", () => this._changeTemperature(-1));
     this._get("plus").addEventListener("click", () => this._changeTemperature(1));
     this._get("off").addEventListener("click", () => this._setEnabled(false));
@@ -141,8 +149,7 @@ class HeatmiThermostatCard extends HTMLElement {
     this._get("target").textContent = temperature(displayNative(this._drag ? this._drag.value : target, this._hass), this._hass);
     this._get("current").hidden = climate;
     this._get("current").textContent = `${t.current}: ${temperature(available ? a.current_temperature : null, this._hass)}`;
-    this._get("dial").dataset.active = String(active);
-    this._get("activity").textContent = !available ? (valid ? t.unavailable : t.invalid) : active ? t.heating : a.heating_active === false ? t.idle : t.unknown;
+    this._renderEmitter(climate, available, valid, enabled, active, a, t);
     this._get("lock").textContent = this._drag ? t.preview : this._pending?.target != null && !this._pending.invalid ? t.pending : !bounds && manual ? t.rangeUnknown : writable ? t.manual : manual ? t.manual : t.locked;
     for (const [id, delta, label] of [["minus", -1, t.decrease], ["plus", 1, t.increase]]) {
       const button = this._get(id), next = a.target_water_temperature + delta;
@@ -171,6 +178,20 @@ class HeatmiThermostatCard extends HTMLElement {
     status.classList.toggle("error", Boolean(this._error));
     status.textContent = this._pending ? t.pending : this._error === "confirmation" ? t.confirmationTimeout : this._error ? t.error : "";
     this._renderShortcuts();
+  }
+  _renderEmitter(climate, available, valid, enabled, active, a, t) {
+    // Canonical decoder values, independent of user-defined dictionary labels.
+    const emitter = available ? a.heating_emitter_type : null;
+    const kind = !climate ? "dhw" : emitter === "floor_heating" || emitter === "radiator" ? emitter : "unknown";
+    const name = !climate ? t.dhw : emitter === "floor_heating" ? t.floorHeating : emitter === "radiator" ? t.radiator : emitter === "convector" ? t.convector : t.unknownEmitter;
+    // Off takes precedence over an inconsistent or late heating activity report.
+    const status = !available ? "unavailable" : !enabled ? "off" : active ? "heating" : a.heating_active === false ? "idle" : "unknown";
+    const description = !available ? (valid ? t.unavailable : t.invalid) : !enabled ? t.off : active ? t.heating : status === "idle" ? `${t.on}, ${t.idle}` : t.unknown;
+    const icon = this._get("emitterIcon");
+    icon.dataset.kind = kind;
+    icon.dataset.status = status;
+    icon.title = `${name} — ${description}`;
+    icon.setAttribute("aria-label", icon.title);
   }
   _clearPending() {
     if (this._pending?.timer != null) clearTimeout(this._pending.timer);

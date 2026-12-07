@@ -189,7 +189,11 @@ async def test_frontend_registration(monkeypatch):
     assert await async_setup(hass, {})
     setup_shortcuts.assert_called_once_with(hass)
     configs = http.async_register_static_paths.await_args.args[0]
-    assert len(configs) == 1
+    assert len(configs) == 6
+    assert {config.url_path for config in configs[1:]} == {
+        f"/heatmi_local/icons/{name}.svg" for name in ("floor_heating", "radiator", "dhw", "defrost", "unknown")
+    }
+    assert all(Path(config.path).is_file() for config in configs)
     assert configs[0].url_path == "/heatmi_local/heatmi-thermostat-card.js"
     assert Path(configs[0].path).is_file()
     register_module.assert_called_once_with(hass, configs[0].url_path)
@@ -199,3 +203,22 @@ async def test_frontend_registration(monkeypatch):
 
 async def test_headless_setup_does_not_require_http():
     assert await async_setup(SimpleNamespace(config=SimpleNamespace(components=set())), {})
+
+
+@pytest.mark.parametrize("zone_number", [1, 2])
+@pytest.mark.parametrize("emitter,expected", [
+    (HeatingEmitterType.RADIATOR, "radiator"),
+    (HeatingEmitterType.FLOOR_HEATING, "floor_heating"),
+    (HeatingEmitterType.CONVECTOR, "convector"),
+    (None, None),
+])
+async def test_emitter_type_attribute(hass, thermostats, zone_number, emitter, expected):
+    coordinator = thermostats.runtime_data
+    key = f"zone{zone_number}"
+    publish_basic(coordinator, **{key: create_zone(zone_number, heating_emitter_type=emitter)})
+    await hass.async_block_till_done()
+    entity_id = get_entity_id(hass, thermostats, "climate", key)
+    assert hass.states.get(entity_id).attributes["heating_emitter_type"] == expected
+    coordinator.state.set_disconnected(coordinator.state.session_id, "test", reconnecting=True)
+    await hass.async_block_till_done()
+    assert HeatmiClimateEntity(coordinator, thermostats, zone_number).extra_state_attributes["heating_emitter_type"] is None

@@ -32,7 +32,13 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         from .temperature_shortcuts import async_setup_shortcuts
 
         async_setup_shortcuts(hass)
-        await hass.http.async_register_static_paths([StaticPathConfig(url, str(path), False)])
+        # Serve only the explicit public frontend assets.
+        static_paths = [StaticPathConfig(url, str(path), False)]
+        static_paths.extend(
+            StaticPathConfig(f"/heatmi_local/icons/{name}.svg", str(path.parent / "icons" / f"{name}.svg"), False)
+            for name in ("floor_heating", "radiator", "dhw", "defrost", "unknown")
+        )
+        await hass.http.async_register_static_paths(static_paths)
         add_extra_js_url(hass, url)
         await async_register_panel(
             hass,

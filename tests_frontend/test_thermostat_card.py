@@ -5,6 +5,7 @@ Install: python -m pip install playwright; python -m playwright install chromium
 The tests use synthetic HA state; they never connect to a real device.
 """
 
+import re
 from pathlib import Path
 from shutil import which
 
@@ -39,7 +40,7 @@ def page(browser):
       window.hass = {
         language: "pl", config: {unit_system: {temperature: "°C"}},
         states: {
-          "climate.zone1": {entity_id:"climate.zone1",state:"heat",attributes:{friendly_name:"Strefa 1",heatmi_thermostat:true,target_water_temperature:31,heating_active:false,manual_temperature_available:false,min_temp:31,max_temp:31,preset_modes:["Wył.","Krzywa5(L)"],preset_mode:"Krzywa5(L)",heating_curve:"Krzywa5(L)",heating_curve_active:true}},
+          "climate.zone1": {entity_id:"climate.zone1",state:"heat",attributes:{friendly_name:"Strefa 1",heatmi_thermostat:true,target_water_temperature:31,heating_active:false,manual_temperature_available:false,min_temp:31,max_temp:31,preset_modes:["Wył.","Krzywa5(L)"],preset_mode:"Krzywa5(L)",heating_curve:"Krzywa5(L)",heating_curve_active:true,heating_emitter_type:"floor_heating"}},
           "water_heater.dhw": {entity_id:"water_heater.dhw",state:"on",attributes:{friendly_name:"CWU",heatmi_thermostat:true,target_water_temperature:51,current_temperature:43,heating_active:true,manual_temperature_available:true,min_temp:20,max_temp:60}},
           "climate.other": {entity_id:"climate.other",state:"heat",attributes:{friendly_name:"Other"}}
         },
@@ -69,7 +70,7 @@ def test_locked_setpoint_and_curve(page):
     expect(card.locator("#target")).to_have_text("31 °C")
     expect(card.locator("#minus")).to_be_disabled()
     expect(card.locator("#plus")).to_be_disabled()
-    expect(card.locator("#activity")).to_have_text("Nie grzeje")
+    expect(card.locator("#emitterIcon")).to_have_attribute("aria-label", re.compile("Nie grzeje"))
     expect(card.locator("#curve")).to_have_value("Krzywa5(L)")
     card.locator("#curve").select_option("Wył.")
     assert page.evaluate("window.calls") == [["climate", "set_preset_mode", {"entity_id": "climate.zone1", "preset_mode": "Wył."}]]
@@ -93,13 +94,13 @@ def test_confirmed_manual_temperature(page):
 def test_actual_activity_and_modes(page):
     card = mount(page, "climate.zone1")
     expect(card.locator("#on")).to_have_attribute("aria-pressed", "true")
-    expect(card.locator("#activity")).to_have_text("Nie grzeje")
+    expect(card.locator("#emitterIcon")).to_have_attribute("aria-label", re.compile("Nie grzeje"))
     page.evaluate('''() => {hass.states["climate.zone1"].attributes.heating_active=true;update();}''')
-    expect(card.locator("#activity")).to_have_text("Trwa grzanie")
+    expect(card.locator("#emitterIcon")).to_have_attribute("aria-label", re.compile("Trwa grzanie"))
     card.locator("#off").click()
     assert page.evaluate("window.calls") == [["climate", "set_hvac_mode", {"entity_id": "climate.zone1", "hvac_mode": "off"}]]
     page.evaluate('''() => {hass.states["climate.zone1"].attributes.heating_active=null;update();}''')
-    expect(card.locator("#activity")).to_have_text("Nieznana aktywność grzania")
+    expect(card.locator("#emitterIcon")).to_have_attribute("aria-label", re.compile("Nieznana aktywność grzania"))
 
 
 def test_dhw_actual_and_target(page):
@@ -107,7 +108,7 @@ def test_dhw_actual_and_target(page):
     expect(card.locator("#target")).to_have_text("51 °C")
     expect(card.locator("#current")).to_contain_text("43 °C")
     expect(card.locator("#curveRow")).to_be_hidden()
-    expect(card.locator("#activity")).to_have_text("Trwa grzanie")
+    expect(card.locator("#emitterIcon")).to_have_attribute("aria-label", re.compile("Trwa grzanie"))
     card.locator("#minus").click()
     page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.target_water_temperature=50;update();}''')
     card.locator("#off").click()
@@ -121,7 +122,7 @@ def test_unavailable_never_writes_or_shows_stale_values(page):
     card = mount(page, "climate.zone1")
     page.evaluate('''() => {hass.states["climate.zone1"].state="unavailable";hass.states["climate.zone1"].attributes={};update();}''')
     expect(card.locator("#target")).to_have_text("—")
-    expect(card.locator("#activity")).to_have_text("Niedostępne")
+    expect(card.locator("#emitterIcon")).to_have_attribute("aria-label", re.compile("Niedostępne"))
     for key in ("plus", "minus", "on", "off", "curve"):
         expect(card.locator(f"#{key}")).to_be_disabled()
     page.evaluate('''() => document.querySelector("heatmi-thermostat-card")._setEnabled(false)''')
@@ -348,7 +349,7 @@ def test_curve_full_fill_without_range_and_manual_fill(page):
     card = mount(page, "climate.zone1")
     expect(card.locator("#fill")).to_be_visible()
     assert card.locator("#fill").get_attribute("d") == card.locator("#track").get_attribute("d")
-    expect(card.locator("#activity")).to_have_text("Nie grzeje")
+    expect(card.locator("#emitterIcon")).to_have_attribute("aria-label", re.compile("Nie grzeje"))
     page.evaluate('''() => {Object.assign(hass.states["climate.zone1"].attributes,{heating_curve_active:false,heating_curve:"Wył.",manual_temperature_available:true,min_temp:20,max_temp:45});update();}''')
     assert_fill_ends_at_target(card)
     assert card.locator("#fill").get_attribute("d") != card.locator("#track").get_attribute("d")
@@ -530,3 +531,57 @@ def test_dhw_off_neutral_scale_preserves_both_markers(page, active):
     assert target.evaluate("el => getComputedStyle(el).fill") == "rgb(230, 139, 86)"
     assert card.locator(".dot.target").evaluate("el => getComputedStyle(el).backgroundColor") == "rgb(230, 139, 86)"
     assert not page.evaluate("calls")
+
+
+@pytest.mark.parametrize("entity,emitter,kind", [
+    ("climate.zone1", "radiator", "radiator"),
+    ("climate.zone1", "floor_heating", "floor_heating"),
+    ("climate.zone1", "convector", "unknown"),
+    ("climate.zone1", None, "unknown"),
+    ("water_heater.dhw", "radiator", "dhw"),
+])
+@pytest.mark.parametrize("enabled,active,status,color", [
+    (False, False, "off", "rgb(146, 146, 146)"),
+    (False, True, "off", "rgb(146, 146, 146)"),
+    (True, False, "idle", "rgb(22, 163, 74)"),
+    (True, True, "heating", "rgb(227, 38, 54)"),
+    (True, None, "unknown", "rgb(146, 146, 146)"),
+])
+def test_emitter_icons(page, entity, emitter, kind, enabled, active, status, color):
+    page.evaluate("""([id,emitter,enabled,active]) => {
+      const s=hass.states[id]; s.state=enabled?(id.startsWith('climate.')?'heat':'on'):'off';
+      Object.assign(s.attributes,{heating_emitter_type:emitter,heating_active:active});
+    }""", [entity, emitter, enabled, active])
+    card = mount(page, entity)
+    icon = card.locator("#emitterIcon")
+    expect(icon).to_be_visible()
+    expect(icon).to_have_attribute("data-kind", kind)
+    expect(icon).to_have_attribute("data-status", status)
+    expect(icon).to_have_css("background-color", color)
+    expect(icon).to_have_css("mask-image", re.compile(r"/heatmi_local/icons/"+kind+r"\.svg"))
+    expect(card.locator("#activity")).to_have_count(0)
+    assert icon.bounding_box()["y"] > card.locator("#target").bounding_box()["y"]
+    assert not page.evaluate("window.calls")
+
+
+def test_emitter_icon_reloads_from_confirmed_state(page):
+    card = mount(page, "climate.zone1")
+    icon = card.locator("#emitterIcon")
+    expect(icon).to_have_attribute("data-kind", "floor_heating")
+    page.evaluate("""() => {hass.states['climate.zone1'].attributes.heating_emitter_type='radiator';update();}""")
+    expect(icon).to_have_attribute("data-kind", "radiator")
+    page.evaluate("""() => {hass.states['climate.zone1'].state='unavailable';update();}""")
+    expect(icon).to_have_attribute("data-kind", "unknown")
+    expect(icon).to_have_attribute("data-status", "unavailable")
+    expect(icon).to_have_attribute("aria-label", re.compile("Niedostępne"))
+
+
+def test_icon_assets_are_valid_svg():
+    from xml.etree import ElementTree
+
+    for name in ("floor_heating", "radiator", "dhw", "defrost", "unknown"):
+        root = ElementTree.parse(SCRIPT.parent / "icons" / f"{name}.svg").getroot()
+        assert root.tag == "{http://www.w3.org/2000/svg}svg"
+        assert root.attrib["viewBox"] == "0 0 64 64"
+        assert any(node.tag.endswith(("path", "rect", "circle")) for node in root.iter())
+        assert all(not node.tag.endswith("script") for node in root.iter())
