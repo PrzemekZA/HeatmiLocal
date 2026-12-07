@@ -1,4 +1,3 @@
-
 """Home Assistant integration for Heatmi heat pumps."""
 
 from __future__ import annotations
@@ -14,7 +13,7 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = ("climate", "water_heater", "sensor", "binary_sensor")
+PLATFORMS = ("climate", "water_heater", "sensor", "binary_sensor", "select")
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

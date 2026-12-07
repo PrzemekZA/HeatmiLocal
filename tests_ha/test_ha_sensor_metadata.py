@@ -442,3 +442,29 @@ def test_no_unsupported_total_state_classes():
             None,
             SensorStateClass.MEASUREMENT,
         )
+
+
+
+@pytest.mark.parametrize("relative_path", TRANSLATION_FILES)
+def test_configuration_select_translations(relative_path):
+    """Check translated select names without static option translations."""
+
+    selects = load_translation(relative_path)["entity"]["select"]
+
+    assert set(selects) == {"config_01b5", "config_01b7"}
+
+    for description in selects.values():
+        assert set(description) == {"name"}
+        assert description["name"].strip()
+
+
+def test_configuration_select_translation_names():
+    """Check the English and Polish heating curve names."""
+
+    english = load_translation("translations/en.json")["entity"]["select"]
+    polish = load_translation("translations/pl.json")["entity"]["select"]
+
+    assert english["config_01b5"]["name"] == "Zone 1 heating curve"
+    assert english["config_01b7"]["name"] == "Zone 2 heating curve"
+    assert polish["config_01b5"]["name"] == "Krzywa grzewcza strefy 1"
+    assert polish["config_01b7"]["name"] == "Krzywa grzewcza strefy 2"

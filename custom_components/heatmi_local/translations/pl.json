@@ -1,4 +1,3 @@
-
 {
   "title": "Heatmi Local",
   "config": {
@@ -257,6 +256,14 @@
       },
       "circulation_pump_flow_power": {
         "name": "PUMPf.CUR przepływ power"
+      }
+    },
+    "select": {
+      "config_01b5": {
+        "name": "Krzywa grzewcza strefy 1"
+      },
+      "config_01b7": {
+        "name": "Krzywa grzewcza strefy 2"
       }
     }
   }
