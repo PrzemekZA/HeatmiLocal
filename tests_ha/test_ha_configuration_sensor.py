@@ -188,7 +188,7 @@ def test_initial_temperature_sensor(configuration_context):
     assert sensor.device_class == SensorDeviceClass.TEMPERATURE
     assert sensor.suggested_display_precision == 1
     assert sensor.state_class is None
-    assert sensor.entity_category == EntityCategory.CONFIG
+    assert sensor.entity_category == EntityCategory.DIAGNOSTIC
     assert sensor.entity_registry_enabled_default
     assert not sensor.should_poll
     assert not sensor.write_supported

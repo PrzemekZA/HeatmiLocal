@@ -2,6 +2,7 @@
 """Read-only sensor entities for Heatmi configuration parameters."""
 
 from homeassistant.components.sensor import SensorEntity
+from homeassistant.helpers.entity import EntityCategory
 
 from .configuration_entity import HeatmiConfigurationEntity
 from .configuration_enum import (
@@ -15,6 +16,7 @@ from .heatmi.decoders.configuration import HeatPumpConfigurationParameter
 class HeatmiConfigurationSensor(HeatmiConfigurationEntity, SensorEntity):
     """Read-only Heatmi configuration parameter."""
 
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_state_class = None
 
     def __init__(self, coordinator, entry, parameter: HeatPumpConfigurationParameter) -> None:

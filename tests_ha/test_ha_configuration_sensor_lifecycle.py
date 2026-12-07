@@ -380,7 +380,7 @@ async def test_registration(hass, configuration_entry):
             f"_config_{parameter_id:04X}"
         )
 
-        assert entity.entity_category == EntityCategory.CONFIG
+        assert entity.entity_category == EntityCategory.DIAGNOSTIC
         assert entity.disabled_by is None
 
         device_ids.add(entity.device_id)
