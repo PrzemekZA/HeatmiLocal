@@ -23,6 +23,10 @@ const arc = (fraction = 1, radius = 137) => {
 };
 const SVG_NS = "http://www.w3.org/2000/svg";
 const shortcutEvent = "heatmi-temperature-shortcuts-changed";
+// A successful service reply may arrive before the corresponding HA state event.
+const CONFIRMATION_TIMEOUT_MS = 15000;
+Object.assign(LABELS.en, { confirmationTimeout: "No matching temperature confirmation received. Showing the reported value." });
+Object.assign(LABELS.pl, { confirmationTimeout: "Brak potwierdzenia zadanej temperatury. Wyświetlam wartość odczytaną." });
 
 class HeatmiThermostatCard extends HTMLElement {
   constructor() {
@@ -35,8 +39,7 @@ class HeatmiThermostatCard extends HTMLElement {
       .dial { position:relative; margin:0 auto 2px; width:100%; max-width:360px; aspect-ratio:360/320; text-align:center; }
       .dial svg { display:block; width:100%; height:100%; overflow:visible; }
       .track { fill:none; stroke:var(--divider-color,#aaa); stroke-width:19; stroke-linecap:round; }
-      .fill { fill:none; stroke:var(--heatmi-heating-color,#e68b56); stroke-width:19; stroke-linecap:round; opacity:0; }
-      .dial[data-active="true"] .fill { opacity:1; }
+      .fill { fill:none; stroke:var(--heatmi-heating-color,#e68b56); stroke-width:19; stroke-linecap:round; }
       .ticks line { stroke:var(--secondary-text-color,#777); stroke-width:1.5; opacity:.55; }
       .ticks text { fill:var(--secondary-text-color,#777); font-size:11px; text-anchor:middle; dominant-baseline:middle; }
       .target-marker { fill:var(--heatmi-heating-color,#e68b56); stroke:var(--card-background-color,#fff); stroke-width:3; }
@@ -95,13 +98,13 @@ class HeatmiThermostatCard extends HTMLElement {
   setConfig(config) {
     if (!/^(climate|water_heater)\./.test(config?.entity || "")) throw new Error("A climate or water_heater entity is required");
     if (this._config?.entity !== config.entity) {
-      this._cancelDrag(); this._shortcuts = []; this._loadedEntity = null; this._draft = null; this._shortcutError = false; this._loadToken = null;
+      this._clearPending(); this._cancelDrag(null, false); this._shortcuts = []; this._loadedEntity = null; this._draft = null; this._shortcutError = false; this._loadToken = null;
     }
     this._config = { ...config };
     this._error = false;
     this._render();
   }
-  set hass(hass) { this._hass = hass; this._render(); this._loadShortcuts(); }
+  set hass(hass) { this._hass = hass; this._reconcilePending(); this._render(); this._loadShortcuts(); }
   getCardSize() { return 5; }
   static getConfigElement() { return document.createElement("heatmi-thermostat-card-editor"); }
   static getStubConfig(hass) {
@@ -117,26 +120,27 @@ class HeatmiThermostatCard extends HTMLElement {
     const climate = this._config.entity.startsWith("climate.");
     const enabled = available && (climate ? state.state === "heat" : state.state === "on");
     const active = available && a.heating_active === true;
-    const manual = available && a.manual_temperature_available === true;
-    const target = available ? displayNative(a.target_water_temperature, this._hass) : null;
+    const curveActive = climate && available && a.heating_curve_active === true;
+    const manual = available && a.manual_temperature_available === true && !curveActive;
+    const target = available ? (this._pending?.target != null && !this._pending.invalid ? this._pending.target : a.target_water_temperature) : null;
     const bounds = this._bounds();
     const writable = manual && bounds !== null && isNumber(a.target_water_temperature) && !this._pending;
     const signature = JSON.stringify([this._config.entity, bounds, a.target_water_temperature, a.heating_curve, writable]);
     if (this._drag && this._drag.signature !== signature) this._cancelDrag(null, false);
     this._dragSignature = signature;
     this._writable = writable;
-    this._renderScale(bounds, available ? a.target_water_temperature : null, !climate && available ? nativeTemperature(a.current_temperature, this._hass) : null, writable, active);
+    this._renderScale(bounds, target, !climate && available ? nativeTemperature(a.current_temperature, this._hass) : null, writable, curveActive);
     this._get("legend").hidden = climate || !bounds;
     this._get("currentLegend").textContent = t.currentMarker;
     this._get("targetLegend").textContent = t.targetMarker;
     this._get("title").textContent = this._config.name || a.friendly_name || this._config.entity;
     this._get("targetLabel").textContent = t.target;
-    this._get("target").textContent = temperature(this._drag ? displayNative(this._drag.value, this._hass) : target, this._hass);
+    this._get("target").textContent = temperature(displayNative(this._drag ? this._drag.value : target, this._hass), this._hass);
     this._get("current").hidden = climate;
     this._get("current").textContent = `${t.current}: ${temperature(available ? a.current_temperature : null, this._hass)}`;
     this._get("dial").dataset.active = String(active);
     this._get("activity").textContent = !available ? (valid ? t.unavailable : t.invalid) : active ? t.heating : a.heating_active === false ? t.idle : t.unknown;
-    this._get("lock").textContent = this._drag ? t.preview : !bounds && manual ? t.rangeUnknown : writable ? t.manual : manual ? t.manual : t.locked;
+    this._get("lock").textContent = this._drag ? t.preview : this._pending?.target != null && !this._pending.invalid ? t.pending : !bounds && manual ? t.rangeUnknown : writable ? t.manual : manual ? t.manual : t.locked;
     for (const [id, delta, label] of [["minus", -1, t.decrease], ["plus", 1, t.increase]]) {
       const button = this._get(id), next = a.target_water_temperature + delta;
       button.setAttribute("aria-label", label);
@@ -162,17 +166,53 @@ class HeatmiThermostatCard extends HTMLElement {
     this._get("reported").textContent = a.heating_curve && a.heating_curve !== a.preset_mode ? `${t.reported}: ${a.heating_curve}` : "";
     const status = this._get("status");
     status.classList.toggle("error", Boolean(this._error));
-    status.textContent = this._pending ? t.pending : this._error ? t.error : "";
+    status.textContent = this._pending ? t.pending : this._error === "confirmation" ? t.confirmationTimeout : this._error ? t.error : "";
     this._renderShortcuts();
   }
-  async _call(service, data) {
+  _clearPending() {
+    if (this._pending?.timer != null) clearTimeout(this._pending.timer);
+    this._pending = null;
+  }
+  _finishPending(operation, error = false) {
+    if (this._pending !== operation) return;
+    this._clearPending();
+    this._error = error;
+  }
+  _reconcilePending() {
+    const operation = this._pending;
+    if (!operation || operation.target == null) return;
+    const state = this._state(), a = state?.attributes;
+    // Never present a requested value as the current one after loss of control.
+    if (!isHeatmi(state) || ["unavailable", "unknown"].includes(state.state) ||
+        a.manual_temperature_available !== true || a.heating_curve_active === true || !this._allowed(operation.target)) {
+      operation.invalid = true;
+    }
+    if (!operation.serviceDone) return;
+    if (operation.invalid) this._finishPending(operation, "confirmation");
+    else if (a.target_water_temperature === operation.target) this._finishPending(operation);
+  }
+  async _call(service, data, target = null) {
     const state = this._state();
     if (this._pending || !isHeatmi(state) || ["unavailable", "unknown"].includes(state.state)) return;
-    this._pending = true; this._error = false; this._render();
+    const operation = { target, serviceDone: false, invalid: false, timer: null };
+    this._pending = operation; this._error = false; this._render();
     try {
       await this._hass.callService(state.entity_id.split(".")[0], service, { entity_id: state.entity_id, ...data });
-    } catch { this._error = true; }
-    finally { this._pending = false; this._render(); }
+      if (this._pending !== operation) return;
+      operation.serviceDone = true;
+      if (target == null) this._finishPending(operation);
+      else {
+        this._reconcilePending();
+        if (this._pending === operation) {
+          // Start this deadline only after the backend has completed its own write/recovery.
+          operation.timer = setTimeout(() => {
+            this._finishPending(operation, "confirmation");
+            this._render();
+          }, CONFIRMATION_TIMEOUT_MS);
+        }
+      }
+    } catch { this._finishPending(operation, true); }
+    finally { this._render(); }
   }
   _bounds() {
     const state = this._state();
@@ -186,11 +226,11 @@ class HeatmiThermostatCard extends HTMLElement {
   }
   _allowed(value) { const b = this._bounds(); return Number.isInteger(value) && b !== null && value >= b[0] && value <= b[1]; }
   _setTemperature(value) {
-    if (!this._writable || !this._allowed(value) || this._state()?.attributes?.manual_temperature_available !== true || value === this._state().attributes.target_water_temperature) return;
-    return this._call("set_temperature", {temperature: Number(displayNative(value, this._hass).toFixed(1))});
+    if (!this._writable || !this._allowed(value) || this._state()?.attributes?.manual_temperature_available !== true || this._state()?.attributes?.heating_curve_active === true || value === this._state().attributes.target_water_temperature) return;
+    return this._call("set_temperature", {temperature: Number(displayNative(value, this._hass).toFixed(1))}, value);
   }
   _changeTemperature(delta) { return this._setTemperature(this._state()?.attributes?.target_water_temperature + delta); }
-  _renderScale(bounds, target, current, writable, active) {
+  _renderScale(bounds, target, current, writable, curveActive) {
     const scale = this._get("scale"), t = labels(this._hass);
     const value = this._drag ? this._drag.value : target;
     this._get("dial").dataset.writable = String(writable);
@@ -224,8 +264,11 @@ class HeatmiThermostatCard extends HTMLElement {
       const marker = this._get(id); marker.toggleAttribute("hidden", fraction === null);
       if (fraction !== null) { const xy=point(fraction,radius); marker.setAttribute("cx",xy[0]); marker.setAttribute("cy",xy[1]); }
     }
-    const fill = this._get("fill"); fill.setAttribute("d", arc(currentRatio ?? targetRatio ?? 1));
-    fill.toggleAttribute("hidden", !active || (currentRatio ?? targetRatio) === 0);
+    // Orange represents the setpoint, not whether the compressor is heating.
+    // A verified active curve has no manually adjustable scale: fill the whole arc.
+    const fillRatio = curveActive ? 1 : targetRatio;
+    const fill = this._get("fill"); fill.setAttribute("d", arc(fillRatio ?? 0));
+    fill.toggleAttribute("hidden", fillRatio === null || fillRatio === 0);
   }
   _pointerValue(event) {
     const bounds = this._bounds(), scale = this._get("scale"), matrix = scale.getScreenCTM();
@@ -251,7 +294,8 @@ class HeatmiThermostatCard extends HTMLElement {
   _endDrag(event) {
     if (this._drag?.id!==event.pointerId) return;
     const value=this._pointerValue(event) ?? this._drag.value;
-    this._cancelDrag(); this._setTemperature(value);
+    // Do not render the old confirmed value between drag and pending write.
+    this._cancelDrag(null, false); this._setTemperature(value); this._render();
   }
   _cancelDrag(event=null, render=true) {
     if (!this._drag || (event && event.pointerId!==this._drag.id)) return;
@@ -303,7 +347,7 @@ class HeatmiThermostatCard extends HTMLElement {
     this._get("shortcutEmpty").textContent=this._loadToken?t.loading:this._shortcuts.length?"":t.empty;
     this._get("shortcutStatus").textContent=this._shortcutError?t.storageError:"";
     const buttons=this._get("shortcutButtons");buttons.replaceChildren(...this._shortcuts.map(value=>{
-      const b=document.createElement("button");b.type="button";b.textContent=temperature(displayNative(value,this._hass),this._hass);b.disabled=!enabled||!this._allowed(value);b.setAttribute("aria-pressed",String(this._state()?.attributes?.target_water_temperature===value));b.addEventListener("click",()=>this._setTemperature(value));return b;
+      const b=document.createElement("button");b.type="button";b.textContent=temperature(displayNative(value,this._hass),this._hass);b.disabled=!enabled||!this._allowed(value);b.setAttribute("aria-pressed",String((this._pending?.target != null && !this._pending.invalid ? this._pending.target : this._state()?.attributes?.target_water_temperature)===value));b.addEventListener("click",()=>this._setTemperature(value));return b;
     }));
     this._get("shortcutEditor").hidden=!draft;
     if(!draft)return;

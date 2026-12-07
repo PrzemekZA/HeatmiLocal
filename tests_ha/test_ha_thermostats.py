@@ -83,6 +83,7 @@ async def test_curve_presets_and_select_use_same_state(hass, thermostats, zone_n
     assert state.attributes["preset_modes"] == options
     assert state.attributes["preset_modes"] == hass.states.get(select).attributes["options"]
     assert state.attributes["preset_mode"] == "OFF"
+    assert state.attributes["heating_curve_active"] is False
     command = AsyncMock()
     monkeypatch.setattr(coordinator.client, "set_heating_curve", command)
     await hass.services.async_call("climate", "set_preset_mode", {"entity_id": entity_id, "preset_mode": options[1]}, blocking=True)
@@ -93,6 +94,7 @@ async def test_curve_presets_and_select_use_same_state(hass, thermostats, zone_n
     await hass.async_block_till_done()
     assert hass.states.get(entity_id).attributes["preset_mode"] == hass.states.get(select).state
     assert hass.states.get(entity_id).attributes["heating_curve"] == hass.states.get(select).state
+    assert hass.states.get(entity_id).attributes["heating_curve_active"] is True
 
 
 @pytest.mark.parametrize("zone_number", [1, 2])
@@ -107,6 +109,7 @@ async def test_curve_blocks_manual_control_even_before_dps_limits_change(hass, t
     state = hass.states.get(entity_id)
     assert state.attributes["target_water_temperature"] == 30
     assert state.attributes["manual_temperature_available"] is False
+    assert state.attributes["heating_curve_active"] is True
     assert not state.attributes["supported_features"] & ClimateEntityFeature.TARGET_TEMPERATURE
     with pytest.raises(HomeAssistantError, match="Manual temperature adjustment is unavailable"):
         await entity.async_set_temperature(temperature=31)
@@ -148,6 +151,7 @@ async def test_hidden_or_stale_curve_not_writable(hass, thermostats, monkeypatch
     assert entity.hvac_action is None
     assert entity.extra_state_attributes["target_water_temperature"] is None
     assert entity.extra_state_attributes["heating_active"] is None
+    assert entity.extra_state_attributes["heating_curve_active"] is None
     assert not entity.manual_temperature_available
     with pytest.raises(HomeAssistantError):
         await entity.async_set_preset_mode("L5")

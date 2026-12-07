@@ -39,7 +39,7 @@ def page(browser):
       window.hass = {
         language: "pl", config: {unit_system: {temperature: "°C"}},
         states: {
-          "climate.zone1": {entity_id:"climate.zone1",state:"heat",attributes:{friendly_name:"Strefa 1",heatmi_thermostat:true,target_water_temperature:31,heating_active:false,manual_temperature_available:false,min_temp:31,max_temp:31,preset_modes:["Wył.","Krzywa5(L)"],preset_mode:"Krzywa5(L)",heating_curve:"Krzywa5(L)"}},
+          "climate.zone1": {entity_id:"climate.zone1",state:"heat",attributes:{friendly_name:"Strefa 1",heatmi_thermostat:true,target_water_temperature:31,heating_active:false,manual_temperature_available:false,min_temp:31,max_temp:31,preset_modes:["Wył.","Krzywa5(L)"],preset_mode:"Krzywa5(L)",heating_curve:"Krzywa5(L)",heating_curve_active:true}},
           "water_heater.dhw": {entity_id:"water_heater.dhw",state:"on",attributes:{friendly_name:"CWU",heatmi_thermostat:true,target_water_temperature:51,current_temperature:43,heating_active:true,manual_temperature_available:true,min_temp:20,max_temp:60}},
           "climate.other": {entity_id:"climate.other",state:"heat",attributes:{friendly_name:"Other"}}
         },
@@ -80,11 +80,12 @@ def test_locked_setpoint_and_curve(page):
 
 def test_confirmed_manual_temperature(page):
     card = mount(page, "climate.zone1")
-    page.evaluate('''() => {Object.assign(hass.states["climate.zone1"].attributes,{preset_mode:"Wył.",heating_curve:"Wył.",manual_temperature_available:true,min_temp:20,max_temp:45});update();}''')
+    page.evaluate('''() => {Object.assign(hass.states["climate.zone1"].attributes,{preset_mode:"Wył.",heating_curve:"Wył.",heating_curve_active:false,manual_temperature_available:true,min_temp:20,max_temp:45});update();}''')
     expect(card.locator("#plus")).to_be_enabled()
     card.locator("#plus").click()
     assert page.evaluate("window.calls") == [["climate", "set_temperature", {"entity_id": "climate.zone1", "temperature": 32}]]
-    expect(card.locator("#target")).to_have_text("31 °C")
+    expect(card.locator("#target")).to_have_text("32 °C")
+    expect(card.locator("#status")).to_contain_text("Oczekiwanie")
     page.evaluate('''() => {hass.states["climate.zone1"].attributes.target_water_temperature=32;update();}''')
     expect(card.locator("#target")).to_have_text("32 °C")
 
@@ -108,6 +109,7 @@ def test_dhw_actual_and_target(page):
     expect(card.locator("#curveRow")).to_be_hidden()
     expect(card.locator("#activity")).to_have_text("Trwa grzanie")
     card.locator("#minus").click()
+    page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.target_water_temperature=50;update();}''')
     card.locator("#off").click()
     assert page.evaluate("window.calls") == [
         ["water_heater", "set_temperature", {"entity_id": "water_heater.dhw", "temperature": 50}],
@@ -132,6 +134,7 @@ def test_pending_and_failed_command(page):
     card.locator("#plus").click()
     expect(card.locator("#plus")).to_be_disabled()
     expect(card.locator("#status")).to_contain_text("Oczekiwanie")
+    expect(card.locator("#target")).to_have_text("52 °C")
     page.evaluate("window.finishCommand()")
     expect(card.locator("#status")).to_contain_text("Polecenie nie powiodło się")
     expect(card.locator("#target")).to_have_text("51 °C")
@@ -186,12 +189,18 @@ def test_drag_previews_and_sends_only_one_final_write(page):
     expect(card.locator("#target")).to_have_text("55 °C")
     page.mouse.up()
     assert page.evaluate("calls") == [["water_heater", "set_temperature", {"entity_id": "water_heater.dhw", "temperature": 55}]]
-    expect(card.locator("#target")).to_have_text("51 °C")
+    expect(card.locator("#target")).to_have_text("55 °C")
+    expect(card.locator("#status")).to_contain_text("Oczekiwanie")
+    page.evaluate('''() => {update();}''')
+    expect(card.locator("#target")).to_have_text("55 °C")
+    page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.target_water_temperature=55;update();}''')
+    expect(card.locator("#status")).to_be_empty()
 
 
 def test_click_track_and_keyboard(page):
     card = mount(page, "water_heater.dhw")
     page.mouse.click(*dial_point(card, 46))
+    page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.target_water_temperature=46;update();}''')
     card.locator("#scale").press("End")
     assert [c[2]["temperature"] for c in page.evaluate("calls")] == [46, 60]
 
@@ -209,11 +218,11 @@ def test_drag_cancels_when_connection_lost(page):
 
 def test_drag_cancels_when_curve_blocks_control(page):
     card = mount(page, "climate.zone1")
-    page.evaluate('''() => {Object.assign(hass.states["climate.zone1"].attributes,{preset_mode:"Wył.",heating_curve:"Wył.",manual_temperature_available:true,min_temp:20,max_temp:45});update();}''')
+    page.evaluate('''() => {Object.assign(hass.states["climate.zone1"].attributes,{preset_mode:"Wył.",heating_curve:"Wył.",heating_curve_active:false,manual_temperature_available:true,min_temp:20,max_temp:45});update();}''')
     page.mouse.move(*dial_point(card, 31, 20, 45))
     page.mouse.down()
     page.mouse.move(*dial_point(card, 34, 20, 45))
-    page.evaluate('''() => {Object.assign(hass.states["climate.zone1"].attributes,{heating_curve:"Krzywa5(L)",manual_temperature_available:false,min_temp:31,max_temp:31});update();}''')
+    page.evaluate('''() => {Object.assign(hass.states["climate.zone1"].attributes,{heating_curve:"Krzywa5(L)",heating_curve_active:true,manual_temperature_available:false,min_temp:31,max_temp:31});update();}''')
     page.mouse.up()
     assert page.evaluate("calls") == []
     expect(card.locator("#scale")).to_have_attribute("aria-disabled", "true")
@@ -247,7 +256,7 @@ def test_shortcuts_invalid_and_locked(page):
     card.locator("#editShortcuts").click()
     expect(card.locator("#shortcutInput")).to_be_disabled()
     card.locator("#cancelShortcuts").click()
-    page.evaluate('''() => {Object.assign(hass.states["climate.zone1"].attributes,{heating_curve:"Wył.",manual_temperature_available:true,min_temp:28,max_temp:45});update();}''')
+    page.evaluate('''() => {Object.assign(hass.states["climate.zone1"].attributes,{heating_curve:"Wył.",heating_curve_active:false,manual_temperature_available:true,min_temp:28,max_temp:45});update();}''')
     expect(card.locator("#shortcutButtons button").first).to_be_disabled()
     expect(card.locator("#shortcutButtons button").last).to_be_enabled()
     card.locator("#editShortcuts").click()
@@ -303,10 +312,161 @@ def test_touch_drag_and_cancel(browser):
         assert page.evaluate("calls") == []
         touch("touchEnd")
         assert page.evaluate("calls")[0][2]["temperature"] == 55
-        touch("touchStart", 51)
+        expect(card.locator("#target")).to_have_text("55 °C")
+        page.evaluate('''() => {const card=document.querySelector("heatmi-thermostat-card");card._hass.states["water_heater.dhw"].attributes.target_water_temperature=55;card.hass=card._hass;}''')
+        touch("touchStart", 55)
         touch("touchMove", 48)
         touch("touchCancel")
-        expect(card.locator("#target")).to_have_text("51 °C")
+        expect(card.locator("#target")).to_have_text("55 °C")
         assert len(page.evaluate("calls")) == 1
     finally:
         page.close()
+
+
+# A.3: the fill represents the target, independent of the heating activity.
+def assert_fill_ends_at_target(card):
+    assert card.locator("#fill").evaluate('''path => {
+      const marker=path.ownerSVGElement.querySelector("#targetMarker");
+      const end=path.getPointAtLength(path.getTotalLength());
+      return Math.hypot(end.x-Number(marker.getAttribute("cx")),end.y-Number(marker.getAttribute("cy")))<0.05;
+    }''')
+
+
+@pytest.mark.parametrize("active", [True, False, None])
+def test_dhw_fill_tracks_setpoint_not_current_temperature(page, active):
+    page.evaluate('''active => {hass.states["water_heater.dhw"].attributes.heating_active=active;}''', active)
+    card = mount(page, "water_heater.dhw")
+    expect(card.locator("#fill")).to_be_visible()
+    assert_fill_ends_at_target(card)
+    path = card.locator("#fill").get_attribute("d")
+    page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.current_temperature=52.6;update();}''')
+    assert card.locator("#fill").get_attribute("d") == path
+    assert card.locator("#fill").evaluate("el => getComputedStyle(el).opacity") == "1"
+
+
+def test_curve_full_fill_without_range_and_manual_fill(page):
+    card = mount(page, "climate.zone1")
+    expect(card.locator("#fill")).to_be_visible()
+    assert card.locator("#fill").get_attribute("d") == card.locator("#track").get_attribute("d")
+    expect(card.locator("#activity")).to_have_text("Nie grzeje")
+    page.evaluate('''() => {Object.assign(hass.states["climate.zone1"].attributes,{heating_curve_active:false,heating_curve:"Wył.",manual_temperature_available:true,min_temp:20,max_temp:45});update();}''')
+    assert_fill_ends_at_target(card)
+    assert card.locator("#fill").get_attribute("d") != card.locator("#track").get_attribute("d")
+    page.evaluate('''() => {Object.assign(hass.states["climate.zone1"].attributes,{heating_curve_active:false,manual_temperature_available:false,min_temp:0,max_temp:0,target_water_temperature:0});update();}''')
+    expect(card.locator("#fill")).to_be_hidden()
+
+
+def test_fill_at_min_max_and_unavailable(page):
+    card = mount(page, "water_heater.dhw")
+    page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.target_water_temperature=20;update();}''')
+    expect(card.locator("#fill")).to_be_hidden()
+    expect(card.locator("#targetMarker")).to_be_visible()
+    page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.target_water_temperature=60;update();}''')
+    expect(card.locator("#fill")).to_be_visible()
+    assert card.locator("#fill").get_attribute("d") == card.locator("#track").get_attribute("d")
+    page.evaluate('''() => {hass.states["water_heater.dhw"].state="unavailable";update();}''')
+    expect(card.locator("#fill")).to_be_hidden()
+
+
+@pytest.mark.parametrize("state_first", [True, False])
+def test_pending_waits_for_service_and_state_in_either_order(page, state_first):
+    card = mount(page, "water_heater.dhw")
+    page.evaluate("window.holdCommand=true")
+    card.locator("#plus").click()
+    expect(card.locator("#target")).to_have_text("52 °C")
+    assert_fill_ends_at_target(card)
+    page.evaluate("update()")
+    expect(card.locator("#target")).to_have_text("52 °C")
+    confirm = '''() => {hass.states["water_heater.dhw"].attributes.target_water_temperature=52;update();}'''
+    if state_first:
+        page.evaluate(confirm)
+    else:
+        page.evaluate("window.finishCommand()")
+    expect(card.locator("#plus")).to_be_disabled()
+    expect(card.locator("#status")).to_contain_text("Oczekiwanie")
+    expect(card.locator("#target")).to_have_text("52 °C")
+    if state_first:
+        page.evaluate("window.finishCommand()")
+    else:
+        page.evaluate(confirm)
+    expect(card.locator("#status")).to_be_empty()
+    expect(card.locator("#plus")).to_be_enabled()
+    # External changes after confirmation must be displayed normally.
+    page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.target_water_temperature=48;update();}''')
+    expect(card.locator("#target")).to_have_text("48 °C")
+    assert len(page.evaluate("calls")) == 1
+
+
+def test_shortcut_pending_uses_latest_value_and_rolls_back_on_error(page):
+    page.evaluate('''() => {shortcutStorage["water_heater.dhw"]=[45,55];window.holdCommand=true;window.rejectCommand=true;}''')
+    card = mount(page, "water_heater.dhw")
+    card.locator("#shortcutButtons button").last.click()
+    expect(card.locator("#target")).to_have_text("55 °C")
+    expect(card.locator("#shortcutButtons button").last).to_have_attribute("aria-pressed", "true")
+    expect(card.locator("#shortcutButtons button").first).to_be_disabled()
+    assert_fill_ends_at_target(card)
+    # An external report while the write is pending must not cause a visual rebound.
+    page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.target_water_temperature=49;update();}''')
+    expect(card.locator("#target")).to_have_text("55 °C")
+    page.evaluate("window.finishCommand()")
+    expect(card.locator("#target")).to_have_text("49 °C")
+    expect(card.locator("#status")).to_contain_text("Polecenie nie powiodło się")
+    assert_fill_ends_at_target(card)
+    assert len(page.evaluate("calls")) == 1
+
+
+def test_confirmation_timeout_starts_only_after_service_success(page):
+    page.clock.install()
+    card = mount(page, "water_heater.dhw")
+    page.evaluate("window.holdCommand=true")
+    card.locator("#plus").click()
+    page.clock.fast_forward(60_000)
+    expect(card.locator("#target")).to_have_text("52 °C")
+    expect(card.locator("#plus")).to_be_disabled()
+    page.evaluate("window.finishCommand()")
+    page.clock.fast_forward(16_000)
+    expect(card.locator("#target")).to_have_text("51 °C")
+    expect(card.locator("#status")).to_contain_text("Brak potwierdzenia")
+    expect(card.locator("#plus")).to_be_enabled()
+    assert len(page.evaluate("calls")) == 1
+    page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.target_water_temperature=52;update();}''')
+    expect(card.locator("#target")).to_have_text("52 °C")
+
+
+def test_pending_loses_availability_without_replay(page):
+    card = mount(page, "water_heater.dhw")
+    page.evaluate("window.holdCommand=true")
+    card.locator("#plus").click()
+    page.evaluate('''() => {hass.states["water_heater.dhw"].state="unavailable";update();}''')
+    expect(card.locator("#target")).to_have_text("—")
+    expect(card.locator("#fill")).to_be_hidden()
+    page.evaluate('''() => {hass.states["water_heater.dhw"].state="on";update();}''')
+    expect(card.locator("#target")).to_have_text("51 °C")
+    expect(card.locator("#plus")).to_be_disabled()
+    page.evaluate("window.finishCommand()")
+    expect(card.locator("#plus")).to_be_enabled()
+    assert len(page.evaluate("calls")) == 1
+
+
+def test_pending_curve_activation_invalidates_preview(page):
+    card = mount(page, "climate.zone1")
+    page.evaluate('''() => {Object.assign(hass.states["climate.zone1"].attributes,{heating_curve_active:false,heating_curve:"Wył.",manual_temperature_available:true,min_temp:20,max_temp:45});window.holdCommand=true;update();}''')
+    card.locator("#plus").click()
+    expect(card.locator("#target")).to_have_text("32 °C")
+    page.evaluate('''() => {Object.assign(hass.states["climate.zone1"].attributes,{heating_curve_active:true,heating_curve:"Krzywa5(L)",manual_temperature_available:false,min_temp:31,max_temp:31});update();}''')
+    expect(card.locator("#target")).to_have_text("31 °C")
+    assert card.locator("#fill").get_attribute("d") == card.locator("#track").get_attribute("d")
+    page.evaluate("window.finishCommand()")
+    expect(card.locator("#plus")).to_be_disabled()
+    assert len(page.evaluate("calls")) == 1
+
+
+def test_switching_entity_ignores_old_service_completion(page):
+    card = mount(page, "water_heater.dhw")
+    page.evaluate("window.holdCommand=true;window.rejectCommand=true")
+    card.locator("#plus").click()
+    page.evaluate('''() => {document.querySelector("heatmi-thermostat-card").setConfig({entity:"climate.zone1"});}''')
+    expect(card.locator("#target")).to_have_text("31 °C")
+    page.evaluate("window.finishCommand()")
+    expect(card.locator("#status")).to_be_empty()
+    expect(card.locator("#curve")).to_be_enabled()

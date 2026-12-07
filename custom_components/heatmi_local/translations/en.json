@@ -50,6 +50,9 @@
           "manual_temperature_available": {
             "name": "Manual temperature adjustment"
           },
+          "heating_curve_active": {
+            "name": "Heating curve active"
+          },
           "heating_curve": {
             "name": "Heating curve"
           },
@@ -75,6 +78,9 @@
           },
           "manual_temperature_available": {
             "name": "Manual temperature adjustment"
+          },
+          "heating_curve_active": {
+            "name": "Heating curve active"
           },
           "heating_curve": {
             "name": "Heating curve"

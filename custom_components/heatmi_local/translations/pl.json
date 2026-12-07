@@ -50,6 +50,9 @@
           "manual_temperature_available": {
             "name": "Ręczna regulacja temperatury"
           },
+          "heating_curve_active": {
+            "name": "Aktywna krzywa grzewcza"
+          },
           "heating_curve": {
             "name": "Krzywa grzewcza"
           },
@@ -75,6 +78,9 @@
           },
           "manual_temperature_available": {
             "name": "Ręczna regulacja temperatury"
+          },
+          "heating_curve_active": {
+            "name": "Aktywna krzywa grzewcza"
           },
           "heating_curve": {
             "name": "Krzywa grzewcza"

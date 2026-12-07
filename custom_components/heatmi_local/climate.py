@@ -196,6 +196,7 @@ class HeatmiClimateEntity(HeatmiEntity, ClimateEntity):
             "heatmi_max_temperature": zone.max_temperature if zone is not None else None,
             "heating_active": zone.heating_active if zone is not None else None,
             "manual_temperature_available": self.manual_temperature_available,
+            "heating_curve_active": parameter.raw_value != 0 if parameter is not None else None,
             "heating_curve": get_configuration_enum_name(self._curve_options(), parameter.raw_value) if parameter is not None else None,
         }
 
