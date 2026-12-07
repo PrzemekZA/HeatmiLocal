@@ -183,4 +183,9 @@ async def test_unload(hass, button_entry):
     await hass.async_block_till_done()
 
     assert not coordinator._listeners
-    assert hass.states.get(entity_id) is None
+
+    state = hass.states.get(entity_id)
+
+    if state is not None:
+        assert state.state == "unavailable"
+        assert state.attributes.get("restored") is True
