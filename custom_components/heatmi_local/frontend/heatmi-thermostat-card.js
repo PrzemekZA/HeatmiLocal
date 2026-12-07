@@ -43,6 +43,7 @@ class HeatmiThermostatCard extends HTMLElement {
       .ticks line { stroke:var(--secondary-text-color,#777); stroke-width:1.5; opacity:.55; }
       .ticks text { fill:var(--secondary-text-color,#777); font-size:11px; text-anchor:middle; dominant-baseline:middle; }
       .target-marker { fill:var(--heatmi-heating-color,#e68b56); stroke:var(--card-background-color,#fff); stroke-width:3; }
+      .dial[data-enabled="false"] .target-marker { fill:var(--disabled-text-color,#a1a1aa); }
       .current-marker { fill:var(--heatmi-current-color,#4297d3); stroke:var(--card-background-color,#fff); stroke-width:2; pointer-events:none; }
       .hit { fill:none; stroke:transparent; stroke-width:48; stroke-linecap:round; pointer-events:none; }
       .dial[data-writable="true"] #scale { touch-action:none; }
@@ -53,6 +54,7 @@ class HeatmiThermostatCard extends HTMLElement {
       .dial-center { position:absolute; inset:29% 15% auto; display:flex; flex-direction:column; align-items:center; pointer-events:none; }
       .legend { display:flex; justify-content:center; flex-wrap:wrap; gap:14px; font-size:.8rem; color:var(--secondary-text-color); }
       .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-inline-end:5px; background:var(--heatmi-current-color,#4297d3); } .dot.target { background:var(--heatmi-heating-color,#e68b56); }
+      .legend[data-enabled="false"] .dot.target { background:var(--disabled-text-color,#a1a1aa); }
       .shortcuts { border-top:1px solid var(--divider-color); padding-top:12px; margin-top:14px; } .shortcut-head { display:flex; justify-content:space-between; align-items:center; gap:8px; }
       .shortcut-buttons { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; } .shortcut-buttons button { flex:0 1 auto; }
       .shortcut-edit { padding:10px 0; } .shortcut-item { display:flex; align-items:center; gap:5px; margin:6px 0; } .shortcut-item span { flex:1; } .shortcut-item button { min-width:36px; padding:4px; }
@@ -129,8 +131,9 @@ class HeatmiThermostatCard extends HTMLElement {
     if (this._drag && this._drag.signature !== signature) this._cancelDrag(null, false);
     this._dragSignature = signature;
     this._writable = writable;
-    this._renderScale(bounds, target, !climate && available ? nativeTemperature(a.current_temperature, this._hass) : null, writable, curveActive);
+    this._renderScale(bounds, target, !climate && available ? nativeTemperature(a.current_temperature, this._hass) : null, writable, curveActive, enabled);
     this._get("legend").hidden = climate || !bounds;
+    this._get("legend").dataset.enabled = String(enabled);
     this._get("currentLegend").textContent = t.currentMarker;
     this._get("targetLegend").textContent = t.targetMarker;
     this._get("title").textContent = this._config.name || a.friendly_name || this._config.entity;
@@ -230,9 +233,10 @@ class HeatmiThermostatCard extends HTMLElement {
     return this._call("set_temperature", {temperature: Number(displayNative(value, this._hass).toFixed(1))}, value);
   }
   _changeTemperature(delta) { return this._setTemperature(this._state()?.attributes?.target_water_temperature + delta); }
-  _renderScale(bounds, target, current, writable, curveActive) {
+  _renderScale(bounds, target, current, writable, curveActive, enabled) {
     const scale = this._get("scale"), t = labels(this._hass);
     const value = this._drag ? this._drag.value : target;
+    this._get("dial").dataset.enabled = String(enabled);
     this._get("dial").dataset.writable = String(writable);
     this._get("dial").dataset.dragging = String(Boolean(this._drag));
     scale.setAttribute("aria-label", t.target);
@@ -264,9 +268,10 @@ class HeatmiThermostatCard extends HTMLElement {
       const marker = this._get(id); marker.toggleAttribute("hidden", fraction === null);
       if (fraction !== null) { const xy=point(fraction,radius); marker.setAttribute("cx",xy[0]); marker.setAttribute("cy",xy[1]); }
     }
-    // Orange represents the setpoint, not whether the compressor is heating.
-    // A verified active curve has no manually adjustable scale: fill the whole arc.
-    const fillRatio = curveActive ? 1 : targetRatio;
+    // Color indicates enabled operation and setpoint, not actual heating activity.
+    // Disabled or unavailable equipment always has a neutral track.
+    // An enabled, verified active curve fills the entire arc.
+    const fillRatio = !enabled ? null : curveActive ? 1 : targetRatio;
     const fill = this._get("fill"); fill.setAttribute("d", arc(fillRatio ?? 0));
     fill.toggleAttribute("hidden", fillRatio === null || fillRatio === 0);
   }

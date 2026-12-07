@@ -470,3 +470,63 @@ def test_switching_entity_ignores_old_service_completion(page):
     page.evaluate("window.finishCommand()")
     expect(card.locator("#status")).to_be_empty()
     expect(card.locator("#curve")).to_be_enabled()
+
+
+# A.4: enabled state determines whether the setpoint arc is colored.
+@pytest.mark.parametrize("curve", [True, False])
+@pytest.mark.parametrize("active", [True, False, None])
+def test_zone_fill_follows_enabled_state_not_heating_activity(page, curve, active):
+    page.evaluate('''([curve,active]) => {
+      const a=hass.states["climate.zone1"].attributes;
+      Object.assign(a,{heating_curve_active:curve,heating_active:active,
+        heating_curve:curve?"Krzywa5(L)":"Wył.",preset_mode:curve?"Krzywa5(L)":"Wył.",
+        manual_temperature_available:!curve,min_temp:curve?31:20,max_temp:curve?31:45});
+    }''', [curve, active])
+    card = mount(page, "climate.zone1")
+    fill, track, marker = (card.locator(f"#{key}") for key in ("fill", "track", "targetMarker"))
+    expect(fill).to_be_visible()
+    if curve:
+        assert fill.get_attribute("d") == track.get_attribute("d")
+        expect(marker).to_be_hidden()
+    else:
+        assert_fill_ends_at_target(card)
+        assert fill.get_attribute("d") != track.get_attribute("d")
+        expect(marker).to_be_visible()
+        assert marker.evaluate("el => getComputedStyle(el).fill") == "rgb(230, 139, 86)"
+    # A click alone must not change the confirmed mode or color.
+    card.locator("#off").click()
+    expect(fill).to_be_visible()
+    page.evaluate('''() => {hass.states["climate.zone1"].state="off";update();}''')
+    expect(fill).to_be_hidden()
+    expect(track).to_be_visible()
+    expect(card.locator("#target")).to_have_text("31 °C")
+    if not curve:
+        expect(marker).to_be_visible()
+        assert marker.evaluate("el => getComputedStyle(el).fill") == "rgb(161, 161, 170)"
+    page.evaluate('''() => {hass.states["climate.zone1"].state="heat";update();}''')
+    expect(fill).to_be_visible()
+    if curve:
+        assert fill.get_attribute("d") == track.get_attribute("d")
+    else:
+        assert_fill_ends_at_target(card)
+        assert marker.evaluate("el => getComputedStyle(el).fill") == "rgb(230, 139, 86)"
+    assert len(page.evaluate("calls")) == 1
+
+
+@pytest.mark.parametrize("active", [True, False, None])
+def test_dhw_off_neutral_scale_preserves_both_markers(page, active):
+    page.evaluate('''active => {const s=hass.states["water_heater.dhw"];s.state="off";s.attributes.heating_active=active;}''', active)
+    card = mount(page, "water_heater.dhw")
+    fill, target, current = (card.locator(f"#{key}") for key in ("fill", "targetMarker", "currentMarker"))
+    expect(fill).to_be_hidden()
+    expect(target).to_be_visible()
+    expect(current).to_be_visible()
+    assert target.evaluate("el => getComputedStyle(el).fill") == "rgb(161, 161, 170)"
+    assert current.evaluate("el => getComputedStyle(el).fill") == "rgb(66, 151, 211)"
+    assert card.locator(".dot.target").evaluate("el => getComputedStyle(el).backgroundColor") == "rgb(161, 161, 170)"
+    page.evaluate('''() => {hass.states["water_heater.dhw"].state="on";update();}''')
+    expect(fill).to_be_visible()
+    assert_fill_ends_at_target(card)
+    assert target.evaluate("el => getComputedStyle(el).fill") == "rgb(230, 139, 86)"
+    assert card.locator(".dot.target").evaluate("el => getComputedStyle(el).backgroundColor") == "rgb(230, 139, 86)"
+    assert not page.evaluate("calls")
