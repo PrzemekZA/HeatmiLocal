@@ -69,12 +69,22 @@ def test_only_stale_section_invalidated_and_restored(client, clock, caplog, dps,
     assert client.state.connection_status is HeatmiConnectionStatus.CONNECTED
     assert all(getattr(client.state, name).available for _, name in SECTIONS if name != section)
     assert sum(f"Basic DPS {dps} report timeout" in rec.message for rec in caplog.records) == 1
+    details = client.communication_details["basic_reports"]
+    assert details[section] == {"dps_id": dps, "reports_received": 1, "watchdog_timeouts": 1, "last_report_age_seconds": 60}
+    for _, name in SECTIONS:
+        if name != section:
+            assert details[name]["watchdog_timeouts"] == 0
+            assert details[name]["last_report_age_seconds"] == 1
     client.device.get_dps.assert_not_awaited()
     client.device.set_dps.assert_not_awaited()
 
     client._on_dps(report(dps))
     restored = getattr(client.state, section)
     assert restored.available and not restored.is_stale and restored.last_error is None
+    details = client.communication_details["basic_reports"][section]
+    assert details["reports_received"] == 2
+    assert details["watchdog_timeouts"] == 1
+    assert details["last_report_age_seconds"] == 0
     # An identical valid report still refreshes the deadline.
     clock.now += 59
     client._on_dps(report(dps))
@@ -190,6 +200,9 @@ async def test_recovery_query_restores_reports_without_reconnect(client, clock, 
         for dps, section in SECTIONS:
             assert getattr(client.state, section).available == (dps in received)
         assert client._basic_recovery_not_before == clock.now + 60
+        assert client.communication_details["basic_recovery"] == {
+            "attempts": 1, "restored": 1, "send_lock_timeouts": 0, "interrupted": 0, "reconnect_requests": 0,
+        }
     finally:
         await client.queue.stop()
 
@@ -223,6 +236,12 @@ async def test_recovery_timeout_requests_reconnect(client, clock, monkeypatch, c
         assert client.state.connection_status is HeatmiConnectionStatus.RECONNECTING
         assert client._basic_recovery_not_before == clock.now + 300
         assert sum("Basic DPS recovery failed" in r.message for r in caplog.records) == 1
+        details = client.communication_details
+        assert details["basic_recovery"]["attempts"] == 1
+        assert details["basic_recovery"]["reconnect_requests"] == 1
+        assert details["basic_recovery"]["restored"] == 0
+        assert details["basic_recovery_cooldown_remaining_seconds"] == 300
+        assert details["basic_reports"]["zone1"]["last_report_age_seconds"] is None
     finally:
         await client.queue.stop()
 
@@ -290,6 +309,9 @@ async def test_recovery_send_lock_timeout_is_not_connection_loss(client, clock):
         client.device.get_dps.assert_awaited_once()
         assert client.state.is_ready and not client._lost.is_set()
         assert client._basic_recovery_not_before == clock.now + 60
+        assert client.communication_details["basic_recovery"]["send_lock_timeouts"] == 1
+        assert client.communication_details["basic_recovery"]["attempts"] == 1
+        assert client.communication_details["basic_recovery"]["reconnect_requests"] == 0
     finally:
         await client.queue.stop()
 
@@ -343,6 +365,9 @@ async def test_recovery_reconnects_actual_client_lifecycle(client, monkeypatch):
         assert client.device.connect.await_count == 2
         client.device.get_dps.assert_awaited_once()
         assert client.device.disconnect.await_count == 1
+        details = client.communication_details
+        assert details["last_session_failure_reason"] == "basic_dps_recovery_failed"
+        assert details["session_failures_by_reason"] == {"basic_dps_recovery_failed": 1}
         # A second stalled session must not cause another forced reconnect.
         async with asyncio.timeout(2):
             while not client.state.zone1.is_stale:

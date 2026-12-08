@@ -61,6 +61,26 @@ class _ControlOperation:
     expiry: asyncio.TimerHandle | None = None
 
 
+@dataclass(slots=True)
+class _ReadStatistics:
+    """Aggregate executed reads, excluding time spent waiting in the queue."""
+
+    completed: int = 0
+    failed: int = 0
+    cancelled: int = 0
+    total_success_seconds: float = 0.0
+    max_success_seconds: float = 0.0
+
+    def snapshot(self) -> dict:
+        return {
+            "completed": self.completed,
+            "failed": self.failed,
+            "cancelled": self.cancelled,
+            "mean_success_seconds": self.total_success_seconds / self.completed if self.completed else None,
+            "max_success_seconds": self.max_success_seconds if self.completed else None,
+        }
+
+
 class HeatmiClient:
     """Own one device connection; all methods use one event loop."""
 
@@ -108,6 +128,17 @@ class HeatmiClient:
         self._basic_report_times: dict[str, tuple[int, float]] = {}
         self._basic_report_received = asyncio.Event()
         self._basic_recovery_not_before = 0.0
+        self._basic_report_counts = {section: 0 for section, _ in self.BASIC_REPORT_SECTIONS}
+        self._basic_timeout_counts = dict.fromkeys(self._basic_report_counts, 0)
+        self._basic_recovery_counts = dict.fromkeys(("attempts", "restored", "send_lock_timeouts", "interrupted", "reconnect_requests"), 0)
+        self._read_statistics = {kind: _ReadStatistics() for kind in ("configuration", "system_status", "module_status", "parameter_group")}
+        self._response_timeouts = 0
+        self._partial_response_timeouts = 0
+        self._missing_response_types: dict[int, int] = {}
+        self._module_full_fallbacks = 0
+        self._session_failure_reason: str | None = None
+        self._last_session_failure_reason: str | None = None
+        self._session_failure_counts: dict[str, int] = {}
 
         self._error = None
         self._terminal_error: HeatmiConnectionRejectedError | None = None
@@ -161,6 +192,61 @@ class HeatmiClient:
             "write_attempts": self._write_attempts,
             "write_retries": self._write_retries,
         }
+
+    @property
+    def communication_details(self) -> dict:
+        """Return a bounded, detached snapshot of communication diagnostics."""
+        now = time.monotonic()
+        basic = {}
+        for section, dps in self.BASIC_REPORT_SECTIONS:
+            report = self._basic_report_times.get(section)
+            age = None
+            if self.state.is_connected and not self._lost.is_set() and report is not None and report[0] == self.state.session_id:
+                age = max(0.0, now - report[1])
+            basic[section] = {
+                "dps_id": dps,
+                "reports_received": self._basic_report_counts[section],
+                "watchdog_timeouts": self._basic_timeout_counts[section],
+                "last_report_age_seconds": age,
+            }
+        return {
+            "basic_reports": basic,
+            "basic_recovery": dict(self._basic_recovery_counts),
+            "basic_recovery_cooldown_remaining_seconds": max(0.0, self._basic_recovery_not_before - now),
+            "read_operations": {kind: stats.snapshot() for kind, stats in self._read_statistics.items()},
+            "response_timeouts": self._response_timeouts,
+            "partial_response_timeouts": self._partial_response_timeouts,
+            "missing_response_types": {f"0x{kind:02X}": count for kind, count in sorted(self._missing_response_types.items())},
+            "module_values_only_fallbacks": self._module_full_fallbacks,
+            "last_session_failure_reason": self._last_session_failure_reason,
+            "session_failures_by_reason": dict(self._session_failure_counts),
+        }
+
+    @staticmethod
+    def _failure_reason(error: BaseException) -> str:
+        """Classify errors without exposing exception messages or credentials."""
+        if isinstance(error, HeatmiAuthenticationError):
+            return "authentication_failed"
+        if isinstance(error, HeatmiUnsupportedDeviceError):
+            return "unsupported_device"
+        if isinstance(error, HeatPumpResponseTimeout):
+            return "response_timeout"
+        if isinstance(error, (TimeoutError, HeatmiRequestTimeoutError)):
+            return "timeout"
+        if isinstance(error, ConnectionRefusedError):
+            return "connection_refused"
+        if isinstance(error, asyncio.IncompleteReadError):
+            return "connection_eof"
+        if isinstance(error, (OSError, TuyaConnectionError)):
+            return "connection_io"
+        if isinstance(error, (ValueError, TypeError)):
+            return "invalid_data"
+        return "other"
+
+    def _record_session_failure(self, error: BaseException) -> None:
+        reason = self._failure_reason(self._terminal_error) if self._terminal_error is not None else (self._session_failure_reason or self._failure_reason(error))
+        self._last_session_failure_reason = reason
+        self._session_failure_counts[reason] = self._session_failure_counts.get(reason, 0) + 1
 
     async def _run_control(self, operation):
         context = self._executing_control
@@ -436,6 +522,8 @@ class HeatmiClient:
             self.state.set_disconnected(self.state.session_id, self._error, reconnecting)
 
     def _on_error(self, error):
+        if self._session_failure_reason is None:
+            self._session_failure_reason = self._failure_reason(error)
         if isinstance(error, HeatmiConnectionRejectedError):
             self._terminal_error = type(error)(safe_error_message(error))
             self._recovery_enabled = False
@@ -465,6 +553,7 @@ class HeatmiClient:
                 for section, _ in self.BASIC_REPORT_SECTIONS:
                     if getattr(basic, section) is not None:
                         self._basic_report_times[section] = (session, now)
+                        self._basic_report_counts[section] += 1
                 self._basic_report_received.set()
 
             if self.state.zone1.available and self.state.dhw.available:
@@ -555,6 +644,7 @@ class HeatmiClient:
             if now - report[1] < self.BASIC_REPORT_TIMEOUT or not getattr(self.state, section).available:
                 continue
             if self.state.set_section_error(section, "Basic DPS report timeout.", session):
+                self._basic_timeout_counts[section] += 1
                 _LOGGER.warning("Basic DPS %d report timeout; %s data unavailable.", dps, section)
 
     def _all_basic_reports_stale(self, session: int) -> bool:
@@ -581,12 +671,17 @@ class HeatmiClient:
                 return
             self._basic_recovery_not_before = time.monotonic() + self.BASIC_RECOVERY_RETRY_INTERVAL
             self._basic_report_received.clear()
+            self._basic_recovery_counts["attempts"] += 1
             _LOGGER.info("All basic DPS reports are stale; requesting current DPS.")
             try:
                 await self.device.get_dps()
                 if self._all_basic_reports_stale(session):
                     await asyncio.wait_for(self._basic_report_received.wait(), self.BASIC_RECOVERY_RESPONSE_TIMEOUT)
+            except asyncio.CancelledError:
+                self._basic_recovery_counts["interrupted"] += 1
+                raise
             except TuyaSendLockTimeoutError:
+                self._basic_recovery_counts["send_lock_timeouts"] += 1
                 # No query was sent. Let normal transport handling continue.
                 _LOGGER.debug("Basic DPS recovery postponed: send lock timeout.")
                 return
@@ -597,8 +692,15 @@ class HeatmiClient:
             # other sections remain unavailable until their own reports return.
             # The device may also have reported a transport/authentication error.
             if not self._all_basic_reports_stale(session):
+                if self.state.is_ready and not self._lost.is_set() and self.state.session_id == session:
+                    self._basic_recovery_counts["restored"] += 1
+                    _LOGGER.info("Basic DPS reports recovered without reconnecting.")
+                else:
+                    self._basic_recovery_counts["interrupted"] += 1
                 return
             self._basic_recovery_not_before = time.monotonic() + self.BASIC_RECOVERY_RECONNECT_COOLDOWN
+            self._basic_recovery_counts["reconnect_requests"] += 1
+            self._session_failure_reason = "basic_dps_recovery_failed"
             _LOGGER.warning("Basic DPS recovery failed; reconnecting Heatmi session.")
             self._on_error(ConnectionError("Basic DPS recovery failed."))
 
@@ -707,7 +809,16 @@ class HeatmiClient:
 
                 await self.device.set_dps(request.dps_id, request.payload)
 
-            await self.collector.wait_for_responses(tx, types, timeout=30)
+            try:
+                await self.collector.wait_for_responses(tx, types, timeout=30)
+            except HeatPumpResponseTimeout as error:
+                self._response_timeouts += 1
+                if any(self.collector.get_pages(tx, kind) for kind in types):
+                    self._partial_response_timeouts += 1
+                for kind in dict.fromkeys(error.missing_types):
+                    if kind in types:
+                        self._missing_response_types[kind] = self._missing_response_types.get(kind, 0) + 1
+                raise
 
             if self._lost.is_set():
 
@@ -889,6 +1000,7 @@ class HeatmiClient:
                 self._ensure_module_session(session)
                 # Do not keep probing a potentially unsupported mode every cycle.
                 self._module_full_only_session = session
+                self._module_full_fallbacks += 1
                 _LOGGER.debug("Module values-only read failed (%s); using full reads for this session.", type(error).__name__)
             else:
                 self._ensure_module_session(session)
@@ -938,19 +1050,30 @@ class HeatmiClient:
             if not self.state.is_connected or self._lost.is_set() or self.state.session_id != session:
                 raise HeatmiNotReadyError("Heatmi read belongs to an inactive session.")
 
+            kind = "parameter_group" if section.startswith(self.state.PARAMETER_GROUP_PREFIX) else section
+            stats = self._read_statistics.get(kind)
+            started = time.monotonic()
             try:
-
-                return await operation()
+                result = await operation()
 
             except (Exception, asyncio.CancelledError) as error:
-
                 self._failed_reads += 1
+                if stats is not None:
+                    if isinstance(error, asyncio.CancelledError):
+                        stats.cancelled += 1
+                    else:
+                        stats.failed += 1
 
                 if section != "configuration" and not isinstance(error, asyncio.CancelledError):
-
                     self.state.set_section_error(section, safe_error_message(error), session)
-
                 raise
+            else:
+                if stats is not None:
+                    elapsed = max(0.0, time.monotonic() - started)
+                    stats.completed += 1
+                    stats.total_success_seconds += elapsed
+                    stats.max_success_seconds = max(stats.max_success_seconds, elapsed)
+                return result
 
         return await self.queue.execute(section, run, priority, key=section, require_fresh=require_fresh)
 
@@ -1892,6 +2015,7 @@ class HeatmiClient:
                 self._basic.clear()
 
                 self._error = None
+                self._session_failure_reason = None
 
                 self.state.set_connecting(attempt > 0)
                 _LOGGER.info("Connecting Heatmi session.")
@@ -1954,6 +2078,7 @@ class HeatmiClient:
 
                     if isinstance(error, HeatmiConnectionRejectedError):
                         self._terminal_error = type(error)(safe_error_message(error))
+                    self._record_session_failure(error)
                     if self._terminal_error is not None:
                         self._recovery_enabled = False
                         self._error = safe_error_message(self._terminal_error)

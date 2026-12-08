@@ -3,12 +3,19 @@
 
 import asyncio
 import json
+import logging
+from types import SimpleNamespace
 
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from custom_components.heatmi_local.heatmi import client as client_module
 from custom_components.heatmi_local.heatmi.client import HeatmiClient
+from custom_components.heatmi_local.heatmi.collector import HeatPumpResponseTimeout
+from custom_components.heatmi_local.heatmi.decoders.module_status import HeatPumpModuleStatusError
+from custom_components.heatmi_local.heatmi.requests import HeatmiRequestBuilder as Builder
+from custom_components.heatmi_local.heatmi.device import TuyaDevice33
 from custom_components.heatmi_local.heatmi.diagnostics import collect_diagnostics, _error_info, _request_kind
 from custom_components.heatmi_local.heatmi.dictionary import HeatmiDictionary
 from custom_components.heatmi_local.heatmi.dictionary_overrides import HeatmiDictionaryOverrides
@@ -666,6 +673,7 @@ def test_report_is_independent(populated_client, scheduler):
     ("configuration", "configuration"),
     ("system_status", "system_status"),
     ("module_status", "module_status"),
+    ("basic_dps_recovery", "basic_dps_recovery"),
     ("parameter_group:0", "parameter_group"),
     ("parameter_group:255", "parameter_group"),
     ("parameter_group:256", "unknown"),
@@ -696,3 +704,150 @@ def test_private_byte_key(populated_client, scheduler, dictionary):
     dictionary.firmware_version = "Version abcdefghijklmnop"
     report = collect_diagnostics(populated_client, scheduler)
     assert report["dictionary"]["firmware_version"] == "[REDACTED]"
+
+
+@pytest.mark.asyncio
+async def test_read_statistics_exclude_wait_and_count_executed_operations(client, scheduler, monkeypatch):
+    clock = SimpleNamespace(now=100.0)
+    monkeypatch.setattr(client_module, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    client.state.set_ready(client.state.start_session())
+    await client.queue.start()
+    try:
+        async def read(seconds):
+            clock.now += seconds
+            return 42
+
+        for seconds in (2, 4):
+            assert await client._read("module_status", lambda: read(seconds), HeatmiRequestPriority.BACKGROUND) == 42
+        with pytest.raises(TimeoutError):
+            await client._read("module_status", AsyncMock(side_effect=TimeoutError), HeatmiRequestPriority.BACKGROUND)
+        for group in (0, 3):
+            await client._read(f"parameter_group:{group}", lambda: read(1), HeatmiRequestPriority.BACKGROUND)
+        metrics = collect_diagnostics(client, scheduler)["communication_statistics"]["read_operations"]
+        assert metrics["module_status"] == {"completed": 2, "failed": 1, "cancelled": 0, "mean_success_seconds": 3, "max_success_seconds": 4}
+        assert metrics["parameter_group"]["completed"] == 2
+        assert metrics["parameter_group"]["mean_success_seconds"] == 1
+        assert metrics["system_status"]["mean_success_seconds"] is None
+        metrics["module_status"]["completed"] = 999
+        assert client.communication_details["read_operations"]["module_status"]["completed"] == 2
+    finally:
+        await client.queue.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("partial", (False, True))
+async def test_response_timeout_statistics(client, scheduler, monkeypatch, partial):
+    request = Builder.module_status()
+    tx = request.transaction_id
+    client.device.set_dps = AsyncMock()
+    missing = request.response_types
+    if partial:
+        # An incomplete definitions page is sufficient evidence of a partial response.
+        data = tx.to_bytes(4, "big") + bytes((2, 0, Builder.RESPONSE_MODULE_DEFINITIONS, 0, 0))
+        client.collector.process_page(118, data)
+    monkeypatch.setattr(client.collector, "wait_for_responses", AsyncMock(side_effect=HeatPumpResponseTimeout(tx, tuple(missing))))
+    with pytest.raises(HeatPumpResponseTimeout):
+        await client._exchange((request,), lambda _: None)
+    metrics = collect_diagnostics(client, scheduler)["communication_statistics"]
+    assert metrics["response_timeouts"] == 1
+    assert metrics["partial_response_timeouts"] == int(partial)
+    assert metrics["missing_response_types"] == {f"0x{kind:02X}": 1 for kind in missing}
+    assert client.collector.get_pages(tx, Builder.RESPONSE_MODULE_DEFINITIONS) == []
+
+
+@pytest.mark.asyncio
+async def test_module_values_only_fallback_statistics(client, monkeypatch):
+    session = client.state.start_session()
+    client.state.set_ready(session)
+    client.resolver = MagicMock()
+    dictionary = client.resolver.dictionary
+    dictionary.clone.return_value = dictionary
+    dictionary.has_module_status_definitions = True
+    client._module_baseline_session = session
+    client._module_baseline = frozenset({(1, 2, 3)})
+    parameter = HeatPumpModuleStatusParameter(
+        id=1, name="Module", flags=0, precision=2, unit_code=3, raw_value=325, numeric_value=3.25, unit="°C",
+    )
+    complete = ((parameter,), {1: parameter})
+    exchange = AsyncMock(side_effect=[HeatPumpModuleStatusError("unsupported"), complete, complete])
+    monkeypatch.setattr(client, "_exchange", exchange)
+    await client._module()
+    await client._module()
+    assert exchange.await_count == 3
+    assert client.communication_details["module_values_only_fallbacks"] == 1
+
+
+def test_failure_reason_and_diagnostics_are_safe(client, scheduler, caplog):
+    with caplog.at_level(logging.WARNING):
+        client.state.start_session()
+        client._on_error(ConnectionRefusedError(LOCAL_KEY))
+        client._record_session_failure(ConnectionError("wrapper"))
+        report = collect_diagnostics(client, scheduler)
+    metrics = report["communication_statistics"]
+    assert metrics["last_session_failure_reason"] == "connection_refused"
+    assert metrics["session_failures_by_reason"] == {"connection_refused": 1}
+    assert LOCAL_KEY not in json.dumps(report)
+    assert LOCAL_KEY not in caplog.text
+    assert metrics["basic_reports"]["zone1"]["last_report_age_seconds"] is None
+
+
+@pytest.mark.asyncio
+async def test_read_statistics_exclude_queue_wait_and_deduplicate(client, monkeypatch):
+    clock = SimpleNamespace(now=100.0)
+    monkeypatch.setattr(client_module, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    client.state.set_ready(client.state.start_session())
+    await client.queue.start()
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def blocker():
+        started.set()
+        await release.wait()
+
+    async def read():
+        clock.now += 3
+        return 42
+
+    operation = AsyncMock(side_effect=read)
+    blocker_future = client.queue.submit("blocker", blocker, HeatmiRequestPriority.CONTROL)
+    reads = []
+    try:
+        await asyncio.wait_for(started.wait(), 1)
+        for _ in range(2):
+            reads.append(asyncio.create_task(client._read("system_status", operation, HeatmiRequestPriority.BACKGROUND)))
+        async with asyncio.timeout(1):
+            while client.queue.statistics.deduplicated < 1:
+                await asyncio.sleep(0)
+        clock.now += 50
+        release.set()
+        assert await asyncio.gather(*reads) == [42, 42]
+        operation.assert_awaited_once()
+        stats = client.communication_details["read_operations"]["system_status"]
+        assert stats["completed"] == 1
+        assert stats["mean_success_seconds"] == 3
+        assert stats["max_success_seconds"] == 3
+    finally:
+        release.set()
+        await client.queue.stop()
+        await asyncio.gather(blocker_future, *reads, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_production_log_filters_packet_debug_and_does_not_expose_credentials(caplog):
+    key = "0123456789abcdef"
+    device = TuyaDevice33(HOST, DEVICE_ID, key)
+    writer = MagicMock()
+    writer.is_closing.return_value = False
+    writer.drain = AsyncMock()
+    device._writer = writer
+    logger = "custom_components.heatmi_local.heatmi.device"
+    with caplog.at_level(logging.WARNING, logger=logger):
+        await device.get_dps()
+        await device.send_heartbeat()
+    assert not [record for record in caplog.records if record.name == logger]
+    with caplog.at_level(logging.DEBUG, logger=logger):
+        await device.get_dps()
+        await device.send_heartbeat()
+    assert sum("TX CMD" in record.message for record in caplog.records if record.name == logger) == 2
+    for secret in (key, DEVICE_ID, HOST):
+        assert secret not in caplog.text

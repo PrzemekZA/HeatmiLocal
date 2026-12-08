@@ -49,7 +49,7 @@ def _section_info(section):
 
 
 def _request_kind(name):
-    if name in ("configuration", "system_status", "module_status", "control:dhw", "control:zone:1", "control:zone:2"):
+    if name in ("configuration", "system_status", "module_status", "basic_dps_recovery", "control:dhw", "control:zone:1", "control:zone:2"):
         return name
     if re.fullmatch(r"parameter_group:(?:0|[1-9][0-9]{0,2})", name):
         if int(name.split(":")[1]) <= 255:
@@ -399,6 +399,7 @@ def collect_diagnostics(client, scheduler, *, sensitive_values=()):
         "communication_statistics": {
             **client.connection_statistics,
             **client.operation_statistics,
+            **client.communication_details,
             "missed_heartbeats": (
                 count if type(count := getattr(client.device, "missed_heartbeat_count", None)) is int else None
             ),
