@@ -9,11 +9,11 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
-from .collector import HeatPumpResponseCollector
+from .collector import HeatPumpResponseCollector, HeatPumpResponseTimeout
 from .decoders.basic import HeatPumpBasicDecoder
 from .decoders.configuration import HeatPumpConfigurationDecoder
 from .decoders.system_status import HeatPumpSystemStatusDecoder
-from .decoders.module_status import HeatPumpModuleStatusDecoder
+from .decoders.module_status import HeatPumpModuleStatusDecoder, HeatPumpModuleStatusError
 from .dictionary_resolver import HeatmiDictionaryResolver
 from .dictionary import HeatmiDictionaryVersionError
 from .dictionary_overrides import HeatmiDictionaryOverrides
@@ -105,6 +105,10 @@ class HeatmiClient:
         self._active_tx = None
         self._active_response_types = frozenset()
         self._active_group_index = None
+        self._active_module_full_response = False
+        self._module_baseline_session: int | None = None
+        self._module_baseline: frozenset[tuple[int, int, int]] = frozenset()
+        self._module_full_only_session: int | None = None
 
         self._external = set()
         self._external_task = None
@@ -475,10 +479,21 @@ class HeatmiClient:
                 if len(data) < 9 or not data[4] or data[5] >= data[4]:
                     continue
 
+                # An optional module response is normal and carries no required data.
+                if data[6] == Builder.RESPONSE_MODULE_ADDITIONAL:
+                    continue
+
                 tx = int.from_bytes(data[:4], "big")
 
                 if tx == self._active_tx:
                     response_type = data[6]
+                    if (
+                        response_type == Builder.RESPONSE_MODULE_DEFINITIONS
+                        and self._active_response_types == frozenset((Builder.RESPONSE_MODULE_VALUES,))
+                    ):
+                        # Some firmware may ignore values-only and send a full response.
+                        self._active_module_full_response = True
+                        continue
                     group_matches = (
                         self._active_group_index is None
                         or response_type not in (Builder.RESPONSE_PARAMETER_NAMES, Builder.RESPONSE_PARAMETER_VALUES)
@@ -584,6 +599,7 @@ class HeatmiClient:
         self._active_tx = tx
         self._active_response_types = frozenset(types)
         self._active_group_index = group_index
+        self._active_module_full_response = False
 
         try:
 
@@ -608,6 +624,7 @@ class HeatmiClient:
             self._active_tx = None
             self._active_response_types = frozenset()
             self._active_group_index = None
+            self._active_module_full_response = False
 
             self.collector.remove_transaction(tx)
 
@@ -738,36 +755,73 @@ class HeatmiClient:
     # Module status
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _module_signature(values):
+        """Compare reported IDs and numeric formats, not definition-only IDs or live flags."""
+        return frozenset((item.id, item.precision, item.unit_code) for item in values)
+
+    def _ensure_module_session(self, session):
+        if self._lost.is_set() or not self.state.is_connected or self.state.session_id != session:
+            raise ConnectionError("Connection lost")
+
     async def _module(self):
-
         dictionary = self.resolver.dictionary.clone()
-
         session = self.state.session_id
 
-        def decode(tx):
+        # A successful full read in this session establishes which definitions
+        # actually have values. Some definitions (e.g. BAK) have no value record.
+        if (
+            self._module_baseline_session == session
+            and self._module_full_only_session != session
+            and self._module_baseline
+            and dictionary.has_module_status_definitions
+        ):
+            def decode_values(tx):
+                if self._active_module_full_response:
+                    raise HeatPumpModuleStatusError("Module returned definitions to a values-only request.")
+                values = HeatPumpModuleStatusDecoder.decode_values_only(self.collector, tx, dictionary.module_status)
+                if self._module_signature(values) != self._module_baseline:
+                    raise HeatPumpModuleStatusError("Module status values differ from the full read.")
+                return values
 
+            try:
+                values = await self._exchange(
+                    (Builder.module_status(transaction_id=self._create_transaction_id(Builder.TRANSACTION_STATUS), values_only=True),),
+                    decode_values,
+                )
+            except (HeatPumpResponseTimeout, HeatPumpModuleStatusError) as error:
+                self._ensure_module_session(session)
+                # Do not keep probing a potentially unsupported mode every cycle.
+                self._module_full_only_session = session
+                _LOGGER.debug("Module values-only read failed (%s); using full reads for this session.", type(error).__name__)
+            else:
+                self._ensure_module_session(session)
+                self.state.update_module_status(values, session)
+                return values
+
+        def decode(tx):
             return (
                 HeatPumpModuleStatusDecoder.decode(self.collector, tx),
-                HeatPumpModuleStatusDecoder.decode_module_status_definitions(
-                    self.collector, tx
-                ),
+                HeatPumpModuleStatusDecoder.decode_module_status_definitions(self.collector, tx),
             )
 
         values, definitions = await self._exchange(
             (Builder.module_status(transaction_id=self._create_transaction_id(Builder.TRANSACTION_STATUS)),),
             decode,
         )
-
+        self._ensure_module_session(session)
         dictionary.update_module_status_definitions(definitions)
 
         if (
             not self.resolver.dictionary.has_module_status_definitions
             or dictionary.module_status != self.resolver.dictionary.module_status
         ):
-
             await self._commit(dictionary)
 
-        self.state.update_module_status(values, session)
+        self._ensure_module_session(session)
+        if self.state.update_module_status(values, session):
+            self._module_baseline_session = session
+            self._module_baseline = self._module_signature(values) if all(item.id in definitions for item in values) else frozenset()
 
         return values
 

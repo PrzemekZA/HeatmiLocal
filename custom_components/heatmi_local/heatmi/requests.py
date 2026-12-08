@@ -74,6 +74,7 @@ class HeatmiRequestBuilder:
 
     RESPONSE_MODULE_DEFINITIONS = 0x06
     RESPONSE_MODULE_VALUES = 0x07
+    RESPONSE_MODULE_ADDITIONAL = 0x0E  # Optional response, meaning not established.
 
     RESPONSE_SYSTEM_DEFINITIONS = 0x0B
     RESPONSE_SYSTEM_VALUES = 0x0C
@@ -257,9 +258,12 @@ class HeatmiRequestBuilder:
     def module_status(
         cls,
         transaction_id: int | None = None,
+        *,
+        values_only: bool = False,
     ) -> HeatmiRequest:
-        """Build a module status request."""
+        """Build a full or values-only module status request."""
 
+        cls._validate_boolean("Values only", values_only)
         transaction_id = cls._resolve_transaction_id(
             cls.TRANSACTION_STATUS, transaction_id
         )
@@ -267,12 +271,13 @@ class HeatmiRequestBuilder:
         data = cls._create_transaction_data(
             transaction_id, cls.COMMAND_MODULE_STATUS
         )
+        data[5] = 0x04 if values_only else 0x00
 
         return HeatmiRequest(
             dps_id=cls.DPS_MODULE_STATUS,
             data=bytes(data),
             transaction_id=transaction_id,
-            response_types=(
+            response_types=(cls.RESPONSE_MODULE_VALUES,) if values_only else (
                 cls.RESPONSE_MODULE_DEFINITIONS,
                 cls.RESPONSE_MODULE_VALUES,
             ),
