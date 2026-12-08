@@ -128,11 +128,11 @@ async def test_hidden_group(hass, device_data, runtime_mocks):
 async def test_registration(hass, curve_entry):
     registry = er.async_get(hass)
     ids = get_registered_ids(hass, curve_entry)
-    assert len(ids) == 74
+    assert len(ids) == 75
     entries = er.async_entries_for_config_entry(registry, curve_entry.entry_id)
-    assert len(entries) == 74
-    assert len({entity.unique_id for entity in entries}) == 74
-    assert sum(entity.entity_id.startswith("sensor.") for entity in entries) == 65
+    assert len(entries) == 75
+    assert len({entity.unique_id for entity in entries}) == 75
+    assert sum(entity.entity_id.startswith("sensor.") for entity in entries) == 66
     assert sum(entity.entity_id.startswith("select.") for entity in entries) == 2
     assert sum(entity.entity_id.startswith("button.") for entity in entries) == 1
     for parameter in parameters():

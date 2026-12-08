@@ -419,7 +419,7 @@ async def test_no_duplicate_system_sensors(hass, system_entry):
         )
     }
 
-    assert len(before) == 8
+    assert len(before) == 9
 
     for _ in range(5):
         publish_system(system_entry, create_system_parameters())

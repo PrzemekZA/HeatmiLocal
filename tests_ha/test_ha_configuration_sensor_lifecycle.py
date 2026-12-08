@@ -388,7 +388,7 @@ async def test_registration(hass, configuration_entry):
     assert len(device_ids) == 1
     assert None not in device_ids
 
-    assert len(get_registered_ids(hass, configuration_entry)) == 7
+    assert len(get_registered_ids(hass, configuration_entry)) == 8
 
 
 async def test_temperature_metadata(hass, configuration_entry):
@@ -726,8 +726,8 @@ async def test_two_devices(hass, configuration_entry, device_data):
     assert sensor_state(hass, first, TEMPERATURE_ID).state == "35.5"
     assert float(sensor_state(hass, second, TEMPERATURE_ID).state) == 45.0
 
-    assert len(get_registered_ids(hass, first)) == 7
-    assert len(get_registered_ids(hass, second)) == 7
+    assert len(get_registered_ids(hass, first)) == 8
+    assert len(get_registered_ids(hass, second)) == 8
 
 
 async def test_custom_name_preserved_after_reload(hass, configuration_entry):
