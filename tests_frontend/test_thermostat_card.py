@@ -86,32 +86,33 @@ def test_confirmed_manual_temperature(page):
     card.locator("#plus").click()
     assert page.evaluate("window.calls") == [["climate", "set_temperature", {"entity_id": "climate.zone1", "temperature": 32}]]
     expect(card.locator("#target")).to_have_text("32 °C")
-    expect(card.locator("#status")).to_contain_text("Oczekiwanie")
+    expect(card.locator("#status")).to_contain_text("Zapisywanie")
     page.evaluate('''() => {hass.states["climate.zone1"].attributes.target_water_temperature=32;update();}''')
     expect(card.locator("#target")).to_have_text("32 °C")
 
 
 def test_actual_activity_and_modes(page):
     card = mount(page, "climate.zone1")
-    expect(card.locator("#on")).to_have_attribute("aria-pressed", "true")
+    expect(card.locator("#toggleEnabled")).to_have_attribute("data-state", "on")
     expect(card.locator("#emitterIcon")).to_have_attribute("aria-label", re.compile("Nie grzeje"))
     page.evaluate('''() => {hass.states["climate.zone1"].attributes.heating_active=true;update();}''')
-    expect(card.locator("#emitterIcon")).to_have_attribute("aria-label", re.compile("Trwa grzanie"))
-    card.locator("#off").click()
+    expect(card.locator("#emitterIcon")).to_have_attribute("aria-label", re.compile("Grzanie"))
+    card.locator("#toggleEnabled").click()
     assert page.evaluate("window.calls") == [["climate", "set_hvac_mode", {"entity_id": "climate.zone1", "hvac_mode": "off"}]]
     page.evaluate('''() => {hass.states["climate.zone1"].attributes.heating_active=null;update();}''')
-    expect(card.locator("#emitterIcon")).to_have_attribute("aria-label", re.compile("Nieznana aktywność grzania"))
+    expect(card.locator("#emitterIcon")).to_have_attribute("aria-label", re.compile("Nieznane"))
 
 
 def test_dhw_actual_and_target(page):
     card = mount(page, "water_heater.dhw")
-    expect(card.locator("#target")).to_have_text("51 °C")
-    expect(card.locator("#current")).to_contain_text("43 °C")
+    expect(card.locator("#target")).to_have_text("43 °C")
+    expect(card.locator("#current")).to_have_text("Temperatura zadana: 51 °C")
+    expect(card.locator("#legend")).to_have_count(0)
     expect(card.locator("#curveRow")).to_be_hidden()
-    expect(card.locator("#emitterIcon")).to_have_attribute("aria-label", re.compile("Trwa grzanie"))
+    expect(card.locator("#emitterIcon")).to_have_attribute("aria-label", re.compile("Grzanie"))
     card.locator("#minus").click()
     page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.target_water_temperature=50;update();}''')
-    card.locator("#off").click()
+    card.locator("#toggleEnabled").click()
     assert page.evaluate("window.calls") == [
         ["water_heater", "set_temperature", {"entity_id": "water_heater.dhw", "temperature": 50}],
         ["water_heater", "set_operation_mode", {"entity_id": "water_heater.dhw", "operation_mode": "off"}],
@@ -123,7 +124,7 @@ def test_unavailable_never_writes_or_shows_stale_values(page):
     page.evaluate('''() => {hass.states["climate.zone1"].state="unavailable";hass.states["climate.zone1"].attributes={};update();}''')
     expect(card.locator("#target")).to_have_text("—")
     expect(card.locator("#emitterIcon")).to_have_attribute("aria-label", re.compile("Niedostępne"))
-    for key in ("plus", "minus", "on", "off", "curve"):
+    for key in ("plus", "minus", "toggleEnabled", "curve"):
         expect(card.locator(f"#{key}")).to_be_disabled()
     page.evaluate('''() => document.querySelector("heatmi-thermostat-card")._setEnabled(false)''')
     assert not page.evaluate("window.calls")
@@ -134,11 +135,11 @@ def test_pending_and_failed_command(page):
     page.evaluate("window.holdCommand=true;window.rejectCommand=true")
     card.locator("#plus").click()
     expect(card.locator("#plus")).to_be_disabled()
-    expect(card.locator("#status")).to_contain_text("Oczekiwanie")
-    expect(card.locator("#target")).to_have_text("52 °C")
+    expect(card.locator("#status")).to_contain_text("Zapisywanie")
+    expect(card.locator("#current")).to_have_text("Temperatura zadana: 52 °C")
     page.evaluate("window.finishCommand()")
     expect(card.locator("#status")).to_contain_text("Polecenie nie powiodło się")
-    expect(card.locator("#target")).to_have_text("51 °C")
+    expect(card.locator("#current")).to_have_text("Temperatura zadana: 51 °C")
     expect(card.locator("#plus")).to_be_enabled()
 
 
@@ -175,7 +176,7 @@ def test_circle_geometry_and_markers(page):
     assert card.locator("#ticks text").count() >= 5
     assert card.locator("#scale").evaluate('''svg => {const m=svg.getScreenCTM();return Math.abs(m.a-m.d)<0.001;}''')
     page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.current_temperature=51;update();}''')
-    assert card.locator("#targetMarker").get_attribute("cy") != card.locator("#currentMarker").get_attribute("cy")
+    assert card.locator("#targetMarker").get_attribute("cy") == card.locator("#currentMarker").get_attribute("cy")
 
 
 def test_drag_previews_and_sends_only_one_final_write(page):
@@ -184,16 +185,16 @@ def test_drag_previews_and_sends_only_one_final_write(page):
     page.mouse.move(x, y)
     page.mouse.down()
     page.mouse.move(*dial_point(card, 45), steps=6)
-    expect(card.locator("#target")).to_have_text("45 °C")
+    expect(card.locator("#current")).to_have_text("Temperatura zadana: 45 °C")
     assert page.evaluate("calls") == []
     page.mouse.move(*dial_point(card, 55), steps=6)
-    expect(card.locator("#target")).to_have_text("55 °C")
+    expect(card.locator("#current")).to_have_text("Temperatura zadana: 55 °C")
     page.mouse.up()
     assert page.evaluate("calls") == [["water_heater", "set_temperature", {"entity_id": "water_heater.dhw", "temperature": 55}]]
-    expect(card.locator("#target")).to_have_text("55 °C")
-    expect(card.locator("#status")).to_contain_text("Oczekiwanie")
+    expect(card.locator("#current")).to_have_text("Temperatura zadana: 55 °C")
+    expect(card.locator("#status")).to_contain_text("Zapisywanie")
     page.evaluate('''() => {update();}''')
-    expect(card.locator("#target")).to_have_text("55 °C")
+    expect(card.locator("#current")).to_have_text("Temperatura zadana: 55 °C")
     page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.target_water_temperature=55;update();}''')
     expect(card.locator("#status")).to_be_empty()
 
@@ -281,7 +282,8 @@ def test_shortcut_save_failure_preserves_draft(page):
 def test_fahrenheit_scale_uses_native_integer_steps(page):
     page.evaluate('''() => {hass.config.unit_system.temperature="°F";Object.assign(hass.states["water_heater.dhw"].attributes,{heatmi_min_temperature:20,heatmi_max_temperature:60,min_temp:68,max_temp:140,current_temperature:109.4});}''')
     card = mount(page, "water_heater.dhw")
-    expect(card.locator("#target")).to_have_text("123,8 °F")
+    expect(card.locator("#target")).to_have_text("109,4 °F")
+    expect(card.locator("#current")).to_have_text("Temperatura zadana: 123,8 °F")
     page.mouse.click(*dial_point(card, 55))
     assert page.evaluate("calls")[0][2]["temperature"] == 131
 
@@ -309,22 +311,22 @@ def test_touch_drag_and_cancel(browser):
             cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
         touch("touchStart", 51)
         touch("touchMove", 55)
-        expect(card.locator("#target")).to_have_text("55 °C")
+        expect(card.locator("#current")).to_have_text("Temperatura zadana: 55 °C")
         assert page.evaluate("calls") == []
         touch("touchEnd")
         assert page.evaluate("calls")[0][2]["temperature"] == 55
-        expect(card.locator("#target")).to_have_text("55 °C")
+        expect(card.locator("#current")).to_have_text("Temperatura zadana: 55 °C")
         page.evaluate('''() => {const card=document.querySelector("heatmi-thermostat-card");card._hass.states["water_heater.dhw"].attributes.target_water_temperature=55;card.hass=card._hass;}''')
         touch("touchStart", 55)
         touch("touchMove", 48)
         touch("touchCancel")
-        expect(card.locator("#target")).to_have_text("55 °C")
+        expect(card.locator("#current")).to_have_text("Temperatura zadana: 55 °C")
         assert len(page.evaluate("calls")) == 1
     finally:
         page.close()
 
 
-# A.3: the fill represents the target, independent of the heating activity.
+# The fill represents the larger marker (zone setpoint or actual DHW temperature).
 def assert_fill_ends_at_target(card):
     assert card.locator("#fill").evaluate('''path => {
       const marker=path.ownerSVGElement.querySelector("#targetMarker");
@@ -334,14 +336,15 @@ def assert_fill_ends_at_target(card):
 
 
 @pytest.mark.parametrize("active", [True, False, None])
-def test_dhw_fill_tracks_setpoint_not_current_temperature(page, active):
+def test_dhw_fill_tracks_current_temperature_not_setpoint(page, active):
     page.evaluate('''active => {hass.states["water_heater.dhw"].attributes.heating_active=active;}''', active)
     card = mount(page, "water_heater.dhw")
     expect(card.locator("#fill")).to_be_visible()
     assert_fill_ends_at_target(card)
     path = card.locator("#fill").get_attribute("d")
     page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.current_temperature=52.6;update();}''')
-    assert card.locator("#fill").get_attribute("d") == path
+    assert card.locator("#fill").get_attribute("d") != path
+    assert_fill_ends_at_target(card)
     assert card.locator("#fill").evaluate("el => getComputedStyle(el).opacity") == "1"
 
 
@@ -359,10 +362,10 @@ def test_curve_full_fill_without_range_and_manual_fill(page):
 
 def test_fill_at_min_max_and_unavailable(page):
     card = mount(page, "water_heater.dhw")
-    page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.target_water_temperature=20;update();}''')
+    page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.current_temperature=20;update();}''')
     expect(card.locator("#fill")).to_be_hidden()
     expect(card.locator("#targetMarker")).to_be_visible()
-    page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.target_water_temperature=60;update();}''')
+    page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.current_temperature=60;update();}''')
     expect(card.locator("#fill")).to_be_visible()
     assert card.locator("#fill").get_attribute("d") == card.locator("#track").get_attribute("d")
     page.evaluate('''() => {hass.states["water_heater.dhw"].state="unavailable";update();}''')
@@ -374,18 +377,18 @@ def test_pending_waits_for_service_and_state_in_either_order(page, state_first):
     card = mount(page, "water_heater.dhw")
     page.evaluate("window.holdCommand=true")
     card.locator("#plus").click()
-    expect(card.locator("#target")).to_have_text("52 °C")
+    expect(card.locator("#current")).to_have_text("Temperatura zadana: 52 °C")
     assert_fill_ends_at_target(card)
     page.evaluate("update()")
-    expect(card.locator("#target")).to_have_text("52 °C")
+    expect(card.locator("#current")).to_have_text("Temperatura zadana: 52 °C")
     confirm = '''() => {hass.states["water_heater.dhw"].attributes.target_water_temperature=52;update();}'''
     if state_first:
         page.evaluate(confirm)
     else:
         page.evaluate("window.finishCommand()")
     expect(card.locator("#plus")).to_be_disabled()
-    expect(card.locator("#status")).to_contain_text("Oczekiwanie")
-    expect(card.locator("#target")).to_have_text("52 °C")
+    expect(card.locator("#status")).to_contain_text("Zapisywanie")
+    expect(card.locator("#current")).to_have_text("Temperatura zadana: 52 °C")
     if state_first:
         page.evaluate("window.finishCommand()")
     else:
@@ -394,7 +397,7 @@ def test_pending_waits_for_service_and_state_in_either_order(page, state_first):
     expect(card.locator("#plus")).to_be_enabled()
     # External changes after confirmation must be displayed normally.
     page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.target_water_temperature=48;update();}''')
-    expect(card.locator("#target")).to_have_text("48 °C")
+    expect(card.locator("#current")).to_have_text("Temperatura zadana: 48 °C")
     assert len(page.evaluate("calls")) == 1
 
 
@@ -402,15 +405,15 @@ def test_shortcut_pending_uses_latest_value_and_rolls_back_on_error(page):
     page.evaluate('''() => {shortcutStorage["water_heater.dhw"]=[45,55];window.holdCommand=true;window.rejectCommand=true;}''')
     card = mount(page, "water_heater.dhw")
     card.locator("#shortcutButtons button").last.click()
-    expect(card.locator("#target")).to_have_text("55 °C")
+    expect(card.locator("#current")).to_have_text("Temperatura zadana: 55 °C")
     expect(card.locator("#shortcutButtons button").last).to_have_attribute("aria-pressed", "true")
     expect(card.locator("#shortcutButtons button").first).to_be_disabled()
     assert_fill_ends_at_target(card)
     # An external report while the write is pending must not cause a visual rebound.
     page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.target_water_temperature=49;update();}''')
-    expect(card.locator("#target")).to_have_text("55 °C")
+    expect(card.locator("#current")).to_have_text("Temperatura zadana: 55 °C")
     page.evaluate("window.finishCommand()")
-    expect(card.locator("#target")).to_have_text("49 °C")
+    expect(card.locator("#current")).to_have_text("Temperatura zadana: 49 °C")
     expect(card.locator("#status")).to_contain_text("Polecenie nie powiodło się")
     assert_fill_ends_at_target(card)
     assert len(page.evaluate("calls")) == 1
@@ -422,16 +425,16 @@ def test_confirmation_timeout_starts_only_after_service_success(page):
     page.evaluate("window.holdCommand=true")
     card.locator("#plus").click()
     page.clock.fast_forward(60_000)
-    expect(card.locator("#target")).to_have_text("52 °C")
+    expect(card.locator("#current")).to_have_text("Temperatura zadana: 52 °C")
     expect(card.locator("#plus")).to_be_disabled()
     page.evaluate("window.finishCommand()")
     page.clock.fast_forward(16_000)
-    expect(card.locator("#target")).to_have_text("51 °C")
+    expect(card.locator("#current")).to_have_text("Temperatura zadana: 51 °C")
     expect(card.locator("#status")).to_contain_text("Brak potwierdzenia")
     expect(card.locator("#plus")).to_be_enabled()
     assert len(page.evaluate("calls")) == 1
     page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.target_water_temperature=52;update();}''')
-    expect(card.locator("#target")).to_have_text("52 °C")
+    expect(card.locator("#current")).to_have_text("Temperatura zadana: 52 °C")
 
 
 def test_pending_loses_availability_without_replay(page):
@@ -439,10 +442,10 @@ def test_pending_loses_availability_without_replay(page):
     page.evaluate("window.holdCommand=true")
     card.locator("#plus").click()
     page.evaluate('''() => {hass.states["water_heater.dhw"].state="unavailable";update();}''')
-    expect(card.locator("#target")).to_have_text("—")
+    expect(card.locator("#current")).to_have_text("Temperatura zadana: —")
     expect(card.locator("#fill")).to_be_hidden()
     page.evaluate('''() => {hass.states["water_heater.dhw"].state="on";update();}''')
-    expect(card.locator("#target")).to_have_text("51 °C")
+    expect(card.locator("#current")).to_have_text("Temperatura zadana: 51 °C")
     expect(card.locator("#plus")).to_be_disabled()
     page.evaluate("window.finishCommand()")
     expect(card.locator("#plus")).to_be_enabled()
@@ -495,7 +498,7 @@ def test_zone_fill_follows_enabled_state_not_heating_activity(page, curve, activ
         expect(marker).to_be_visible()
         assert marker.evaluate("el => getComputedStyle(el).fill") == "rgb(230, 139, 86)"
     # A click alone must not change the confirmed mode or color.
-    card.locator("#off").click()
+    card.locator("#toggleEnabled").click()
     expect(fill).to_be_visible()
     page.evaluate('''() => {hass.states["climate.zone1"].state="off";update();}''')
     expect(fill).to_be_hidden()
@@ -523,13 +526,13 @@ def test_dhw_off_neutral_scale_preserves_both_markers(page, active):
     expect(target).to_be_visible()
     expect(current).to_be_visible()
     assert target.evaluate("el => getComputedStyle(el).fill") == "rgb(161, 161, 170)"
-    assert current.evaluate("el => getComputedStyle(el).fill") == "rgb(66, 151, 211)"
-    assert card.locator(".dot.target").evaluate("el => getComputedStyle(el).backgroundColor") == "rgb(161, 161, 170)"
+    assert current.evaluate("el => getComputedStyle(el).fill") == "rgb(198, 40, 40)"
+    expect(card.locator("#legend")).to_have_count(0)
     page.evaluate('''() => {hass.states["water_heater.dhw"].state="on";update();}''')
     expect(fill).to_be_visible()
     assert_fill_ends_at_target(card)
     assert target.evaluate("el => getComputedStyle(el).fill") == "rgb(230, 139, 86)"
-    assert card.locator(".dot.target").evaluate("el => getComputedStyle(el).backgroundColor") == "rgb(230, 139, 86)"
+    expect(card.locator("#legend")).to_have_count(0)
     assert not page.evaluate("calls")
 
 
@@ -585,3 +588,23 @@ def test_icon_assets_are_valid_svg():
         assert root.attrib["viewBox"] == "0 0 64 64"
         assert any(node.tag.endswith(("path", "rect", "circle")) for node in root.iter())
         assert all(not node.tag.endswith("script") for node in root.iter())
+
+
+@pytest.mark.parametrize("entity,on_state", [("climate.zone1", "heat"), ("water_heater.dhw", "on")])
+def test_power_toggle_appearance_and_enable(page, entity, on_state):
+    card = mount(page, entity)
+    button = card.locator("#toggleEnabled")
+    expect(card.locator(".mode button")).to_have_count(1)
+    expect(button).to_have_text("Wyłącz")
+    expect(button).to_have_css("background-color", "rgb(22, 163, 74)")
+    expect(button).to_have_css("color", "rgb(255, 255, 255)")
+    expect(button.locator(".power-icon")).to_have_css("color", "rgb(255, 255, 255)")
+    page.evaluate("id => {hass.states[id].state='off';update();}", entity)
+    expect(button).to_have_text("Włącz")
+    expect(button).to_have_css("background-color", "rgb(255, 255, 255)")
+    expect(button).to_have_css("color", "rgb(0, 0, 0)")
+    expect(button.locator(".power-icon")).to_have_css("color", "rgb(227, 38, 54)")
+    button.click()
+    domain = entity.split(".")[0]
+    service, field = ("set_hvac_mode", "hvac_mode") if domain == "climate" else ("set_operation_mode", "operation_mode")
+    assert page.evaluate("calls") == [[domain, service, {"entity_id": entity, field: on_state}]]

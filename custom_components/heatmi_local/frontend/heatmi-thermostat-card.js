@@ -1,12 +1,12 @@
 /* Heatmi Local thermostat card. No third-party scripts or global HA patches. */
 const LABELS = {
-  en: { target: "Target water temperature", current: "Current DHW temperature", on: "Enabled", off: "Disabled", heating: "Heating in progress", idle: "Not heating", unknown: "Heating activity unknown", unavailable: "Unavailable", curve: "Heating curve", locked: "Manual temperature adjustment locked", manual: "Manual temperature adjustment", error: "Command failed. Check the entity and try again.", pending: "Waiting for confirmation…", entity: "Heatmi thermostat entity", choose: "Choose a thermostat", invalid: "Choose a Heatmi Local climate or water heater entity", decrease: "Decrease temperature", increase: "Increase temperature", reported: "Reported curve" },
-  pl: { target: "Temperatura zadana wody", current: "Aktualna temperatura CWU", on: "Włączone", off: "Wyłączone", heating: "Trwa grzanie", idle: "Nie grzeje", unknown: "Nieznana aktywność grzania", unavailable: "Niedostępne", curve: "Krzywa grzewcza", locked: "Ręczna regulacja temperatury zablokowana", manual: "Ręczna regulacja temperatury", error: "Polecenie nie powiodło się. Sprawdź encję i spróbuj ponownie.", pending: "Oczekiwanie na potwierdzenie…", entity: "Encja termostatu Heatmi", choose: "Wybierz termostat", invalid: "Wybierz encję Climate lub Water Heater integracji Heatmi Local", decrease: "Zmniejsz temperaturę", increase: "Zwiększ temperaturę", reported: "Odczytana krzywa" },
+  en: { target: "Target water temperature", current: "Current DHW temperature", on: "Enabled", off: "Disabled", enable: "Turn on", disable: "Turn off", heating: "Heating in progress", idle: "Not heating", unknown: "Heating activity unknown", unavailable: "Unavailable", curve: "Heating curve", locked: "Manual temperature adjustment locked", manual: "Manual temperature adjustment", error: "Command failed. Check the entity and try again.", pending: "Waiting for confirmation…", entity: "Heatmi thermostat entity", choose: "Choose a thermostat", invalid: "Choose a Heatmi Local climate or water heater entity", decrease: "Decrease temperature", increase: "Increase temperature", reported: "Reported curve" },
+  pl: { target: "Temperatura zadana", current: "Aktualna", on: "Włączone", off: "Wyłączone", enable: "Włącz", disable: "Wyłącz", heating: "Grzanie", idle: "Nie grzeje", unknown: "Nieznane", unavailable: "Niedostępne", curve: "Krzywa", locked: "Tryb Automatyczny", manual: "Tryb Manualny", error: "Polecenie nie powiodło się. Sprawdź encję i spróbuj ponownie.", pending: "Zapisywanie", entity: "Encja termostatu Heatmi", choose: "Wybierz termostat", invalid: "Wybierz encję Climate lub Water Heater integracji Heatmi Local", decrease: "Zmniejsz temperaturę", increase: "Zwiększ temperaturę", reported: "Odczytana krzywa" },
 };
 Object.assign(LABELS.en, { shortcuts: "Quick settings", edit: "Edit", add: "Add", save: "Save", cancel: "Cancel", remove: "Remove", up: "Move up", down: "Move down", empty: "No shortcuts configured", storageError: "Unable to read or save shortcuts. Reopen the editor to refresh.", rangeUnknown: "No adjustable range reported", shortcutInput: "New shortcut (°C)", preview: "Preview", currentMarker: "Current", targetMarker: "Target", loading: "Loading shortcuts…" });
-Object.assign(LABELS.pl, { shortcuts: "Szybkie ustawienia", edit: "Edytuj", add: "Dodaj", save: "Zapisz", cancel: "Anuluj", remove: "Usuń", up: "Przesuń wyżej", down: "Przesuń niżej", empty: "Brak skonfigurowanych skrótów", storageError: "Nie można odczytać lub zapisać skrótów. Otwórz ponownie edytor, aby odświeżyć dane.", rangeUnknown: "Brak zakresu ręcznej regulacji", shortcutInput: "Nowy skrót (°C)", preview: "Podgląd", currentMarker: "Aktualna", targetMarker: "Zadana", loading: "Wczytywanie skrótów…" });
+Object.assign(LABELS.pl, { shortcuts: "Szybkie ustawienia", edit: "Edytuj", add: "Dodaj", save: "Zapisz", cancel: "Anuluj", remove: "Usuń", up: "Przesuń wyżej", down: "Przesuń niżej", empty: "", storageError: "Nie można odczytać lub zapisać skrótów. Otwórz ponownie edytor, aby odświeżyć dane.", rangeUnknown: "Brak zakresu ręcznej regulacji", shortcutInput: "Nowy skrót (°C)", preview: "Podgląd", currentMarker: "Aktualna", targetMarker: "Zadana", loading: "Wczytywanie skrótów…" });
 Object.assign(LABELS.en, { floorHeating: "Underfloor heating", radiator: "Radiator", convector: "Convector", dhw: "Domestic hot water", unknownEmitter: "Unknown emitter" });
-Object.assign(LABELS.pl, { floorHeating: "Ogrzewanie podłogowe", radiator: "Kaloryfer", convector: "Konwektor", dhw: "Ciepła woda użytkowa", unknownEmitter: "Nieznany typ odbiornika" });
+Object.assign(LABELS.pl, { floorHeating: "Ogrzewanie podłogowe", radiator: "Kaloryfer", convector: "Konwektor", dhw: "Ciepła Woda Użytkowa", unknownEmitter: "Nieznany typ odbiornika" });
 const labels = (hass) => LABELS[hass?.language?.toLowerCase().startsWith("pl") ? "pl" : "en"];
 const isHeatmi = (state) => Boolean(state?.attributes?.heatmi_thermostat && /^(climate|water_heater)\./.test(state.entity_id));
 const isNumber = (n) => typeof n === "number" && Number.isFinite(n);
@@ -46,7 +46,7 @@ class HeatmiThermostatCard extends HTMLElement {
       .ticks text { fill:var(--secondary-text-color,#777); font-size:11px; text-anchor:middle; dominant-baseline:middle; }
       .target-marker { fill:var(--heatmi-heating-color,#e68b56); stroke:var(--card-background-color,#fff); stroke-width:3; }
       .dial[data-enabled="false"] .target-marker { fill:var(--disabled-text-color,#a1a1aa); }
-      .current-marker { fill:var(--heatmi-current-color,#4297d3); stroke:var(--card-background-color,#fff); stroke-width:2; pointer-events:none; }
+      .current-marker { fill:var(--heatmi-current-color,#c62828); stroke:var(--card-background-color,#fff); stroke-width:2; pointer-events:none; }
       .hit { fill:none; stroke:transparent; stroke-width:48; stroke-linecap:round; pointer-events:none; }
       .dial[data-writable="true"] #scale { touch-action:none; }
       .dial[data-writable="true"] .hit { pointer-events:stroke; cursor:grab; touch-action:none; }
@@ -54,9 +54,6 @@ class HeatmiThermostatCard extends HTMLElement {
       .dial[data-dragging="true"] .hit,.dial[data-dragging="true"] .target-marker { cursor:grabbing; }
       #scale:focus-visible { outline:2px solid var(--primary-color,#4297d3); outline-offset:3px; border-radius:12px; }
       .dial-center { position:absolute; inset:29% 15% auto; display:flex; flex-direction:column; align-items:center; pointer-events:none; }
-      .legend { display:flex; justify-content:center; flex-wrap:wrap; gap:14px; font-size:.8rem; color:var(--secondary-text-color); }
-      .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-inline-end:5px; background:var(--heatmi-current-color,#4297d3); } .dot.target { background:var(--heatmi-heating-color,#e68b56); }
-      .legend[data-enabled="false"] .dot.target { background:var(--disabled-text-color,#a1a1aa); }
       .shortcuts { border-top:1px solid var(--divider-color); padding-top:12px; margin-top:14px; } .shortcut-head { display:flex; justify-content:space-between; align-items:center; gap:8px; }
       .shortcut-buttons { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; } .shortcut-buttons button { flex:0 1 auto; }
       .shortcut-edit { padding:10px 0; } .shortcut-item { display:flex; align-items:center; gap:5px; margin:6px 0; } .shortcut-item span { flex:1; } .shortcut-item button { min-width:36px; padding:4px; }
@@ -75,14 +72,19 @@ class HeatmiThermostatCard extends HTMLElement {
       button, select { font:inherit; color:var(--primary-text-color); background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:8px; min-height:40px; padding:7px 12px; }
       button { min-width:44px; cursor:pointer; } button:disabled, select:disabled { opacity:.45; cursor:default; }
       button[aria-pressed="true"] { border-color:var(--primary-color); color:var(--primary-color); font-weight:600; }
-      .mode { display:flex; gap:8px; } .mode button { flex:1; } .row { margin-top:14px; } select { width:100%; box-sizing:border-box; margin-top:4px; }
+      .mode { display:flex; gap:8px; } .mode button { flex:1; }
+      #toggleEnabled { display:flex; align-items:center; justify-content:center; gap:8px; }
+      #toggleEnabled .power-icon { width:20px; height:20px; flex:none; }
+      #toggleEnabled[data-state="on"] { background:#16a34a; color:#fff; border-color:#16a34a; }
+      #toggleEnabled[data-state="off"] { background:#fff; color:#000; border-color:#fff; }
+      #toggleEnabled[data-state="off"] .power-icon { color:#e32636; }
+      .row { margin-top:14px; } select { width:100%; box-sizing:border-box; margin-top:4px; }
       .status { min-height:1.1em; margin-top:8px; color:var(--secondary-text-color); } .status.error { color:var(--error-color,#b00020); }
       [hidden] { display:none !important; }
-    </style><ha-card><h2 id="title"></h2><div class="dial" id="dial"><svg id="scale" viewBox="0 0 360 320" preserveAspectRatio="xMidYMid meet" role="slider" tabindex="-1"><path id="track" class="track"/><path id="fill" class="fill"/><g id="ticks" class="ticks"/><circle id="currentMarker" class="current-marker" r="7" hidden/><path id="hit" class="hit"/><circle id="targetMarker" class="target-marker" r="13" hidden/></svg><div class="dial-center"><span class="label" id="targetLabel"></span><span class="value" id="target"></span><span id="current" class="hint"></span></div><span class="emitter-icon" id="emitterIcon" role="img"></span></div><div class="legend" id="legend"><span><i class="dot"></i><span id="currentLegend"></span></span><span><i class="dot target"></i><span id="targetLegend"></span></span></div><div class="controls"><button id="minus" type="button">−</button><span class="hint" id="lock"></span><button id="plus" type="button">+</button></div><div class="mode"><button id="off" type="button"></button><button id="on" type="button"></button></div><div class="row" id="curveRow"><label for="curve" id="curveLabel"></label><select id="curve"></select><div id="reported" class="hint"></div></div><section class="shortcuts"><div class="shortcut-head"><strong id="shortcutLabel"></strong><button id="editShortcuts" type="button"></button></div><div id="shortcutButtons" class="shortcut-buttons"></div><div id="shortcutEmpty" class="hint"></div><div id="shortcutEditor" class="shortcut-edit" hidden><div id="shortcutItems"></div><div class="shortcut-add"><label><span id="shortcutInputLabel"></span><input id="shortcutInput" type="number" step="1" inputmode="numeric"/></label><button id="addShortcut" type="button"></button></div><div class="shortcut-actions"><button id="cancelShortcuts" type="button"></button><button id="saveShortcuts" type="button"></button></div></div><div id="shortcutStatus" class="shortcut-status" role="status" aria-live="polite"></div></section><div id="status" class="status" role="status" aria-live="polite"></div></ha-card>`;
+    </style><ha-card><h2 id="title"></h2><div class="dial" id="dial"><svg id="scale" viewBox="0 0 360 320" preserveAspectRatio="xMidYMid meet" role="slider" tabindex="-1"><path id="track" class="track"/><path id="fill" class="fill"/><g id="ticks" class="ticks"/><path id="hit" class="hit"/><circle id="targetMarker" class="target-marker" r="13" hidden/><circle id="currentMarker" class="current-marker" r="7" hidden/></svg><div class="dial-center"><span class="label" id="targetLabel"></span><span class="value" id="target"></span><span id="current" class="hint"></span></div><span class="emitter-icon" id="emitterIcon" role="img"></span></div><div class="controls"><button id="minus" type="button">−</button><span class="hint" id="lock"></span><button id="plus" type="button">+</button></div><div class="mode"><button id="toggleEnabled" type="button"><svg class="power-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M12 3v9 M6.34 6.34a8 8 0 1 0 11.32 0"/></svg><span id="toggleEnabledLabel"></span></button></div><div class="row" id="curveRow"><label for="curve" id="curveLabel"></label><select id="curve"></select><div id="reported" class="hint"></div></div><section class="shortcuts"><div class="shortcut-head"><strong id="shortcutLabel"></strong><button id="editShortcuts" type="button"></button></div><div id="shortcutButtons" class="shortcut-buttons"></div><div id="shortcutEmpty" class="hint"></div><div id="shortcutEditor" class="shortcut-edit" hidden><div id="shortcutItems"></div><div class="shortcut-add"><label><span id="shortcutInputLabel"></span><input id="shortcutInput" type="number" step="1" inputmode="numeric"/></label><button id="addShortcut" type="button"></button></div><div class="shortcut-actions"><button id="cancelShortcuts" type="button"></button><button id="saveShortcuts" type="button"></button></div></div><div id="shortcutStatus" class="shortcut-status" role="status" aria-live="polite"></div></section><div id="status" class="status" role="status" aria-live="polite"></div></ha-card>`;
     this._get("minus").addEventListener("click", () => this._changeTemperature(-1));
     this._get("plus").addEventListener("click", () => this._changeTemperature(1));
-    this._get("off").addEventListener("click", () => this._setEnabled(false));
-    this._get("on").addEventListener("click", () => this._setEnabled(true));
+    this._get("toggleEnabled").addEventListener("click", () => this._toggleEnabled());
     this._get("curve").addEventListener("change", (event) => this._setCurve(event.target.value));
     const scale = this._get("scale");
     this._get("track").setAttribute("d", arc());
@@ -139,16 +141,20 @@ class HeatmiThermostatCard extends HTMLElement {
     if (this._drag && this._drag.signature !== signature) this._cancelDrag(null, false);
     this._dragSignature = signature;
     this._writable = writable;
-    this._renderScale(bounds, target, !climate && available ? nativeTemperature(a.current_temperature, this._hass) : null, writable, curveActive, enabled);
-    this._get("legend").hidden = climate || !bounds;
-    this._get("legend").dataset.enabled = String(enabled);
-    this._get("currentLegend").textContent = t.currentMarker;
-    this._get("targetLegend").textContent = t.targetMarker;
+    const current = !climate && available ? nativeTemperature(a.current_temperature, this._hass) : null;
+    this._renderScale(bounds, target, current, writable, curveActive, enabled, climate);
     this._get("title").textContent = this._config.name || a.friendly_name || this._config.entity;
-    this._get("targetLabel").textContent = t.target;
-    this._get("target").textContent = temperature(displayNative(this._drag ? this._drag.value : target, this._hass), this._hass);
-    this._get("current").hidden = climate;
-    this._get("current").textContent = `${t.current}: ${temperature(available ? a.current_temperature : null, this._hass)}`;
+    if (climate) {
+      this._get("targetLabel").textContent = t.target;
+      this._get("target").textContent = temperature(displayNative(this._drag ? this._drag.value : target, this._hass), this._hass);
+      this._get("current").hidden = true;
+      this._get("current").textContent = "";
+    } else {
+      this._get("targetLabel").textContent = t.current;
+      this._get("target").textContent = temperature(available ? a.current_temperature : null, this._hass);
+      this._get("current").hidden = false;
+      this._get("current").textContent = `${t.target}: ${temperature(displayNative(this._drag ? this._drag.value : target, this._hass), this._hass)}`;
+    }
     this._renderEmitter(climate, available, valid, enabled, active, a, t);
     this._get("lock").textContent = this._drag ? t.preview : this._pending?.target != null && !this._pending.invalid ? t.pending : !bounds && manual ? t.rangeUnknown : writable ? t.manual : manual ? t.manual : t.locked;
     for (const [id, delta, label] of [["minus", -1, t.decrease], ["plus", 1, t.increase]]) {
@@ -156,12 +162,10 @@ class HeatmiThermostatCard extends HTMLElement {
       button.setAttribute("aria-label", label);
       button.disabled = !writable || Boolean(this._drag) || !this._allowed(next);
     }
-    for (const [id, value] of [["off", false], ["on", true]]) {
-      const button = this._get(id);
-      button.textContent = value ? t.on : t.off;
-      button.disabled = !available || Boolean(this._pending) || enabled === value;
-      button.setAttribute("aria-pressed", String(available && enabled === value));
-    }
+    const toggle = this._get("toggleEnabled");
+    toggle.dataset.state = !available ? "unavailable" : enabled ? "on" : "off";
+    this._get("toggleEnabledLabel").textContent = !available ? t.unavailable : enabled ? t.disable : t.enable;
+    toggle.disabled = !available || Boolean(this._pending);
     const select = this._get("curve"), modes = available && Array.isArray(a.preset_modes) ? a.preset_modes : [];
     this._get("curveRow").hidden = !climate;
     this._get("curveLabel").textContent = t.curve;
@@ -254,7 +258,7 @@ class HeatmiThermostatCard extends HTMLElement {
     return this._call("set_temperature", {temperature: Number(displayNative(value, this._hass).toFixed(1))}, value);
   }
   _changeTemperature(delta) { return this._setTemperature(this._state()?.attributes?.target_water_temperature + delta); }
-  _renderScale(bounds, target, current, writable, curveActive, enabled) {
+  _renderScale(bounds, target, current, writable, curveActive, enabled, climate) {
     const scale = this._get("scale"), t = labels(this._hass);
     const value = this._drag ? this._drag.value : target;
     this._get("dial").dataset.enabled = String(enabled);
@@ -285,14 +289,17 @@ class HeatmiThermostatCard extends HTMLElement {
     }
     const ratio = v => bounds && isNumber(v) ? clamp((v-bounds[0])/(bounds[1]-bounds[0]),0,1) : null;
     const targetRatio = ratio(value), currentRatio = ratio(current);
-    for (const [id, fraction, radius] of [["targetMarker",targetRatio,137],["currentMarker",currentRatio,155]]) {
+    const markerDefinitions = climate
+      ? [["targetMarker", targetRatio, 137], ["currentMarker", currentRatio, 137]]
+      : [["targetMarker", currentRatio, 137], ["currentMarker", targetRatio, 137]];
+    for (const [id, fraction, radius] of markerDefinitions) {
       const marker = this._get(id); marker.toggleAttribute("hidden", fraction === null);
       if (fraction !== null) { const xy=point(fraction,radius); marker.setAttribute("cx",xy[0]); marker.setAttribute("cy",xy[1]); }
     }
-    // Color indicates enabled operation and setpoint, not actual heating activity.
     // Disabled or unavailable equipment always has a neutral track.
     // An enabled, verified active curve fills the entire arc.
-    const fillRatio = !enabled ? null : curveActive ? 1 : targetRatio;
+    // For DHW, the primary arc and larger marker track the current water temperature.
+    const fillRatio = !enabled ? null : curveActive ? 1 : climate ? targetRatio : (currentRatio ?? targetRatio);
     const fill = this._get("fill"); fill.setAttribute("d", arc(fillRatio ?? 0));
     fill.toggleAttribute("hidden", fillRatio === null || fillRatio === 0);
   }
@@ -387,6 +394,12 @@ class HeatmiThermostatCard extends HTMLElement {
     this._get("addShortcut").disabled=Boolean(this._savingShortcuts)||draft.length>=12||draft.includes(input.valueAsNumber)||!this._allowed(input.valueAsNumber);
     this._get("cancelShortcuts").disabled=Boolean(this._savingShortcuts);
     this._get("saveShortcuts").disabled=Boolean(this._savingShortcuts)||JSON.stringify(draft)===JSON.stringify(this._originalShortcuts);
+  }
+  _toggleEnabled() {
+    const state = this._state();
+    if (this._pending || !isHeatmi(state) || ["unavailable", "unknown"].includes(state.state)) return;
+    const climate = this._config.entity.startsWith("climate.");
+    return this._setEnabled(state.state !== (climate ? "heat" : "on"));
   }
   _setEnabled(enabled) {
     const climate = this._config.entity.startsWith("climate.");
