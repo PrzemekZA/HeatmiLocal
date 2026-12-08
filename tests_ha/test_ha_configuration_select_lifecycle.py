@@ -154,7 +154,7 @@ async def test_registration(hass, curve_entry):
         assert entity.disabled_by is None
         assert entity.device_id == registry.async_get(get_entity_id(hass, curve_entry, "climate", "zone1")).device_id
         assert hass.states.get(entity_id).attributes["options"] == FLOOR
-        assert hass.states.get(entity_id).attributes["friendly_name"].endswith(f"Zone {zone} heating curve")
+        assert hass.states.get(entity_id).attributes["friendly_name"].endswith(f"Curve {26 if zone == 1 else 28}")
 
 
 async def test_external_updates(hass, curve_entry):

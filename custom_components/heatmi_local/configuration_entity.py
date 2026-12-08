@@ -6,14 +6,14 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import EntityCategory
 
 from .coordinator import HeatmiCoordinator
-from .entity import HeatmiEntity
+from .entity import HeatmiDictionaryNamedEntity
 from .heatmi.decoders.configuration import (
     HeatPumpConfigurationParameter,
 )
 from .heatmi.parameter_write_policy import HeatmiParameterWritePolicy
 
 
-class HeatmiConfigurationEntity(HeatmiEntity):
+class HeatmiConfigurationEntity(HeatmiDictionaryNamedEntity):
     """Common base class for Heatmi configuration entities."""
 
     _attr_entity_registry_enabled_default = True
@@ -36,12 +36,16 @@ class HeatmiConfigurationEntity(HeatmiEntity):
         self.parameter_name = parameter.name
         self.parameter_data_type = parameter.data_type
 
-        self._attr_translation_key = None
+        self._refresh_dictionary_name()
 
-        self._attr_name = (
-            parameter.name
-            or f"Configuration parameter {parameter.id:04X}"
-        )
+    def _resolve_dictionary_name(self) -> str:
+        resolver = self.coordinator.state.dictionary_resolver
+        name = resolver.get_parameter_name(self.parameter_id, self.parameter_name) if resolver else self.parameter_name
+        if isinstance(name, str) and name.strip():
+            return name
+        if self.parameter_name and self.parameter_name.strip():
+            return self.parameter_name
+        return f"Configuration parameter {self.parameter_id:04X}"
 
     @property
     def parameter(self) -> HeatPumpConfigurationParameter | None:

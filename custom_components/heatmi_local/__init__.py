@@ -31,7 +31,10 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 
         from .temperature_shortcuts import async_setup_shortcuts
 
+        from .settings import async_setup_settings
+
         async_setup_shortcuts(hass)
+        async_setup_settings(hass)
         # Serve only the explicit public frontend assets.
         static_paths = [StaticPathConfig(url, str(path), False)]
         static_paths.extend(
@@ -155,6 +158,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     try:
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
         async_setup_connection_repairs(hass, entry, coordinator.state)
+        from .settings import async_update_dictionary_issue
+
+        async_update_dictionary_issue(hass, entry)
 
     except BaseException:
 

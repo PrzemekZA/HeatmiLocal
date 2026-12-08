@@ -85,12 +85,6 @@ class HeatmiConfigurationSelect(HeatmiConfigurationEntity, SelectEntity):
 
     _attr_icon = "mdi:tune-variant"
 
-    def __init__(self, coordinator, entry, parameter: HeatPumpConfigurationParameter) -> None:
-        """Initialize a translated configuration select."""
-        super().__init__(coordinator, entry, parameter)
-        self._attr_translation_key = f"config_{parameter.id:04x}"
-        del self._attr_name
-
     @property
     def parameter(self) -> HeatPumpConfigurationParameter | None:
         """Return the current parameter matching the write rule."""

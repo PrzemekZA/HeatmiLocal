@@ -15,6 +15,9 @@ from .decoders.configuration import HeatPumpConfigurationDecoder
 from .decoders.system_status import HeatPumpSystemStatusDecoder
 from .decoders.module_status import HeatPumpModuleStatusDecoder
 from .dictionary_resolver import HeatmiDictionaryResolver
+from .dictionary import HeatmiDictionaryVersionError
+from .dictionary_overrides import HeatmiDictionaryOverrides
+from .dictionary_storage import HeatmiDictionaryStorageError
 from .device import TuyaConnectionError, TuyaSendLockTimeoutError
 from .parameter_write_policy import HeatmiParameterWritePolicy
 from .request_queue import (
@@ -89,6 +92,7 @@ class HeatmiClient:
         self.collector = HeatPumpResponseCollector()
 
         self.resolver = None
+        self.overrides_error = False
 
         self._task = None
         self._lock = asyncio.Lock()
@@ -363,7 +367,14 @@ class HeatmiClient:
                 raise RuntimeError("Previous Heatmi session shutdown could not be verified.")
 
             dictionary = await self.dictionary_storage.load()
-            overrides = await self.overrides_storage.load()
+            self.overrides_error = False
+            try:
+                overrides = await self.overrides_storage.load()
+            except (HeatmiDictionaryStorageError, HeatmiDictionaryVersionError):
+                # Preserve the stored user names; only use a temporary empty overlay.
+                self.overrides_error = True
+                overrides = HeatmiDictionaryOverrides(device_id=dictionary.device_id)
+                _LOGGER.warning("User dictionary unavailable; original names will be used.")
 
             self.resolver = HeatmiDictionaryResolver(dictionary, overrides)
 

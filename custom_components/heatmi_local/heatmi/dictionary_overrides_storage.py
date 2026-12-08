@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from uuid import uuid4
 
 from pathlib import Path
 from typing import Protocol
@@ -245,3 +246,39 @@ class HeatmiJsonDictionaryOverridesStorage:
                 ) from None
 
             overrides.updated_at = snapshot.updated_at
+
+    def _recover_sync(self, content: str) -> None:
+        # Explicit recovery only. Copy both original files before replacing either.
+        suffix = f".{uuid4().hex}.recovery"
+        for path in (self._file_path, self.backup_path):
+            if path.exists():
+                HeatmiJsonDictionaryStorage._atomic_copy(path, path.with_name(path.name + suffix))
+        HeatmiJsonDictionaryStorage._atomic_write(self.backup_path, content)
+        HeatmiJsonDictionaryStorage._atomic_write(self._file_path, content)
+
+    async def recover(self, overrides: HeatmiDictionaryOverrides) -> None:
+        """Explicitly replace unreadable overlays, preserving original bytes."""
+        async with self._lock:
+            self._validate_device(overrides)
+            snapshot = overrides.clone()
+            snapshot.touch()
+            await HeatmiJsonDictionaryStorage._run_io(self._recover_sync, snapshot.to_json())
+            overrides.updated_at = snapshot.updated_at
+
+    async def read_preserved(self) -> dict[str, str]:
+        """Return raw bytes of active files for admin recovery downloads."""
+        import base64
+
+        def read():
+            result = {}
+            for path in (self._file_path, self.backup_path):
+                if path.exists():
+                    with path.open("rb") as stream:
+                        data = stream.read(2_000_001)
+                    if len(data) > 2_000_000:
+                        raise ValueError("Dictionary file too large.")
+                    result[path.name] = base64.b64encode(data).decode("ascii")
+            return result
+
+        async with self._lock:
+            return await HeatmiJsonDictionaryStorage._run_io(read)

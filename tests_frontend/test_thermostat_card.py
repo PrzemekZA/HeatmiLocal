@@ -608,3 +608,82 @@ def test_power_toggle_appearance_and_enable(page, entity, on_state):
     domain = entity.split(".")[0]
     service, field = ("set_hvac_mode", "hvac_mode") if domain == "climate" else ("set_operation_mode", "operation_mode")
     assert page.evaluate("calls") == [[domain, service, {"entity_id": entity, field: on_state}]]
+
+
+def mount_settings(page, recovery=False):
+    page.evaluate('''recovery => {
+      hass.user={is_admin:true};
+      window.settingsCalls=[];
+      window.settingsData={recovery,intervals:{system_status_interval:60,module_status_interval:60,main_parameters_interval:600},overrides:{schema_version:1,device_id:"demo",updated_at:"revision",created_at:"revision",overrides:{}},groups:[
+        {key:"module",title:"module",rows:[{section:"module_status_names",key:"0145",id:"325",original:"BAK",custom:null}]},
+        {key:"system",title:"system",rows:[]},
+        {key:"parameter:0",title:"Parametry",number:"01",rows:[{section:"parameter_names",key:"019B",id:"411",original:"Tryb sterowania",custom:null}]},
+        {key:"enums",title:"enums",rows:[]},{key:"energy_statistics_names",title:"energy_statistics_names",rows:[]},{key:"error_descriptions",title:"error_descriptions",rows:[]} ]};
+      hass.callWS=async msg=>{
+        settingsCalls.push(msg);
+        if(msg.type.endsWith("/list"))return [{id:"entry",title:"Pompa"}];
+        if(msg.action==="get")return structuredClone(settingsData);
+        if(msg.action==="edit"){settingsData.groups[2].rows[0].custom=msg.edits[0].name;return structuredClone(settingsData);}
+        if(msg.action==="preview")return [{section:"parameter_names",key:"019B",before:null,after:"Nowa"}];
+        if(msg.action==="import"||msg.action==="recover"){settingsData.recovery=false;return structuredClone(settingsData);}
+        if(msg.action==="intervals")return msg.intervals;
+        throw Error("unexpected action");
+      };
+      const panel=document.createElement("heatmi-thermostat-panel");panel.hass=hass;document.body.append(panel);
+    }''', recovery)
+    panel = page.locator("heatmi-thermostat-panel")
+    panel.locator("#settings").click()
+    editor = panel.locator("heatmi-settings-panel")
+    expect(editor.locator("#dictionarySection")).to_be_visible()
+    return editor
+
+
+def test_settings_hidden_for_non_admin(page):
+    page.evaluate('''() => {hass.user={is_admin:false};const p=document.createElement("heatmi-thermostat-panel");p.hass=hass;document.body.append(p);}''')
+    expect(page.locator("heatmi-thermostat-panel #settings")).to_be_hidden()
+
+
+def test_settings_groups_and_edit(page):
+    editor = mount_settings(page)
+    assert editor.locator("summary").all_text_contents() == ["Stan modułu (1)", "Stan systemu (0)", "01 – Parametry (1)", "Słowniki wartości (0)", "Statystyki energii (0)", "Opisy błędów (0)"]
+    editor.locator("#search").fill("411")
+    expect(editor.locator("summary")).to_have_count(1)
+    editor.locator("input[aria-label='411 Tryb sterowania']").fill("Nowa nazwa")
+    editor.locator("#save").click()
+    expect(editor.locator("#status")).to_contain_text("Zapisano")
+    assert page.evaluate("settingsCalls.find(m=>m.action==='edit').edits") == [{"section": "parameter_names", "key": "019B", "name": "Nowa nazwa"}]
+    assert not page.evaluate("calls")
+
+
+def test_settings_interval_save(page):
+    editor = mount_settings(page)
+    editor.locator("input[data-key='module_status_interval']").fill("120")
+    editor.locator("#saveIntervals").click()
+    expect(editor.locator("#status")).to_contain_text("Zapisano interwały")
+    assert page.evaluate("settingsCalls.find(m=>m.action==='intervals').intervals.module_status_interval") == 120
+
+
+def test_settings_import_preview(page):
+    editor = mount_settings(page)
+    editor.locator("#file").set_input_files({"name": "overrides.json", "mimeType": "application/json", "buffer": b'{"schema_version":1}'})
+    expect(editor.locator("#preview")).to_contain_text("Nowa")
+    assert page.evaluate("settingsCalls.filter(m=>m.action==='import').length") == 0
+    editor.locator("#apply").click()
+    expect(editor.locator("#status")).to_contain_text("Zapisano")
+    assert page.evaluate("settingsCalls.find(m=>m.action==='import').mode") == "fill"
+
+
+def test_settings_recovery_requires_confirmation(page):
+    editor = mount_settings(page, recovery=True)
+    expect(editor.locator("#recovery")).to_be_visible()
+    expect(editor.locator("#save")).to_be_disabled()
+    expect(editor.locator("#export")).to_be_disabled()
+    editor.locator("#search").fill("411")
+    expect(editor.locator("input[aria-label='411 Tryb sterowania']")).to_be_disabled()
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    editor.locator("#reset").click()
+    assert page.evaluate("settingsCalls.filter(m=>m.action==='recover').length") == 0
+    page.once("dialog", lambda dialog: dialog.accept())
+    editor.locator("#reset").click()
+    expect(editor.locator("#recovery")).to_be_hidden()
+    assert page.evaluate("settingsCalls.find(m=>m.action==='recover').confirm") is True

@@ -6,13 +6,13 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 
-from .entity import HeatmiEntity
+from .entity import HeatmiDictionaryNamedEntity
 from .heatmi.decoders.module_status import HeatPumpModuleStatusParameter
 from .sensor_descriptions import MODULE_STATUS_DESCRIPTIONS
 from .sensor_units import get_module_sensor_unit
 
 
-class HeatmiModuleStatusSensor(HeatmiEntity, SensorEntity):
+class HeatmiModuleStatusSensor(HeatmiDictionaryNamedEntity, SensorEntity):
     """Read-only Heatmi module status parameter."""
 
     _attr_entity_registry_enabled_default = True
@@ -29,14 +29,10 @@ class HeatmiModuleStatusSensor(HeatmiEntity, SensorEntity):
 
         if description is not None:
 
-            self._attr_translation_key = description.translation_key
             self._attr_icon = description.icon
             self._attr_entity_category = description.entity_category
 
-        else:
-
-            self._attr_translation_key = None
-            self._attr_name = parameter.name or f"Module status 0x{parameter.id:04X}"
+        self._refresh_dictionary_name()
 
         unit = get_module_sensor_unit(parameter.unit_code)
 
@@ -53,6 +49,12 @@ class HeatmiModuleStatusSensor(HeatmiEntity, SensorEntity):
                 self._attr_state_class = SensorStateClass.MEASUREMENT
 
         self._attr_suggested_display_precision = parameter.precision
+
+    def _resolve_dictionary_name(self) -> str:
+        resolver = self.coordinator.state.dictionary_resolver
+        # The decoded parameter name also comes from the pump dictionary.
+        name = resolver.get_module_status_name(self.parameter_id, self.parameter_name) if resolver else self.parameter_name
+        return name if name and name.strip() else f"Module status 0x{self.parameter_id:04X}"
 
     @property
     def parameter(self) -> HeatPumpModuleStatusParameter | None:

@@ -357,6 +357,10 @@
     "unsupported_device": {
       "title": "Heatmi Local: nieobsługiwane urządzenie",
       "description": "Urządzenie zwróciło niezgodny format wymaganych danych Heatmi. Automatyczne ponawianie połączenia zostało zatrzymane. Sprawdź, czy adres IP i dane dostępowe wskazują właściwą pompę ciepła. Po usunięciu przyczyny przeładuj integrację."
+    },
+    "dictionary_overrides": {
+      "title": "Heatmi Local: uszkodzony słownik użytkownika",
+      "description": "Nie udało się odczytać słownika użytkownika. Integracja używa nazw oryginalnych. Otwórz Heatmi Local → Ustawienia → Słowniki, aby pobrać zachowane pliki lub przywrócić słownik. Zapis nazw jest zablokowany do czasu odzyskania."
     }
   }
 }

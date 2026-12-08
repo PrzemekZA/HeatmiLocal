@@ -29,25 +29,6 @@ class HeatmiConfigurationSensor(HeatmiConfigurationEntity, SensorEntity):
         self._attr_native_unit_of_measurement = metadata.unit
         self._attr_suggested_display_precision = metadata.precision
 
-        self._attr_name = self._resolve_parameter_name(parameter)
-
-    def _resolve_parameter_name(self, parameter: HeatPumpConfigurationParameter) -> str:
-        """Resolve the preferred configuration parameter name."""
-
-        resolver = self.coordinator.state.dictionary_resolver
-
-        if resolver is not None:
-
-            name = resolver.get_parameter_name(parameter.id, parameter.name)
-
-            if name and name.strip():
-                return name.strip()
-
-        if parameter.name and parameter.name.strip():
-            return parameter.name.strip()
-
-        return f"Configuration parameter {parameter.id:04X}"
-
     @property
     def parameter(self) -> HeatPumpConfigurationParameter | None:
         """Return the current read-only configuration parameter."""
@@ -121,7 +102,7 @@ class HeatmiConfigurationSensor(HeatmiConfigurationEntity, SensorEntity):
         attributes.update({
             "min_value": parameter.min_value,
             "max_value": parameter.max_value,
-            "resolved_name": self._resolve_parameter_name(parameter),
+            "resolved_name": self._resolve_dictionary_name(),
         })
 
         if parameter.is_enum:

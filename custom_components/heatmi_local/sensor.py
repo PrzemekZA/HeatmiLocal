@@ -14,7 +14,7 @@ from .configuration_enum import (
     get_configuration_enum_options,
 )
 from .configuration_sensor import HeatmiConfigurationSensor
-from .entity import HeatmiEntity
+from .entity import HeatmiDictionaryNamedEntity, HeatmiEntity
 from .heatmi.decoders.basic import HeatingEmitterType
 from .heatmi.decoders.system_status import (
     HeatPumpStatusParameter,
@@ -216,7 +216,7 @@ class HeatmiHeatingEmitterSensor(HeatmiEntity, SensorEntity):
         return HEATING_EMITTER_OPTIONS.get(data.heating_emitter_type)
 
 
-class HeatmiSystemStatusSensor(HeatmiEntity, SensorEntity):
+class HeatmiSystemStatusSensor(HeatmiDictionaryNamedEntity, SensorEntity):
     """Read-only Heatmi system status parameter."""
 
     _attr_entity_registry_enabled_default = True
@@ -236,23 +236,49 @@ class HeatmiSystemStatusSensor(HeatmiEntity, SensorEntity):
             and description.original_name == parameter.name
             and description.parameter_format == parameter.format
         ):
-            self._attr_translation_key = description.translation_key
             self._attr_icon = description.icon
             self._attr_entity_category = description.entity_category
 
             if description.enum_options:
                 self._attr_device_class = SensorDeviceClass.ENUM
-                self._attr_options = list(description.enum_options)
 
-        else:
-            self._attr_translation_key = None
-            self._attr_name = parameter.name or f"System status {parameter.index}"
+        self._refresh_dictionary_name()
 
         if parameter.format == HeatPumpSystemStatusDecoder.FORMAT_TEMPERATURE:
             self._attr_device_class = SensorDeviceClass.TEMPERATURE
             self._attr_state_class = SensorStateClass.MEASUREMENT
             self._attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
             self._attr_suggested_display_precision = 1
+
+    def _resolve_dictionary_name(self) -> str:
+        resolver = self.coordinator.state.dictionary_resolver
+        name = (resolver.get_system_status_name(self.parameter_index, self.parameter_format, self.parameter_name)
+                if resolver else self.parameter_name)
+        return name if name and name.strip() else f"System status {self.parameter_index}"
+
+    def _resolve_enum_value(self, parameter: HeatPumpStatusParameter) -> str:
+        resolver = self.coordinator.state.dictionary_resolver
+        name = (resolver.get_system_enum_name(parameter.raw_value, parameter.value)
+                if resolver else parameter.value)
+        return name if isinstance(name, str) and name.strip() else f"0x{parameter.raw_value:04X}"
+
+    @property
+    def options(self) -> list[str] | None:
+        """Use the dictionary for ENUM capabilities, including live overrides."""
+        if self.device_class != SensorDeviceClass.ENUM:
+            return None
+        resolver = self.coordinator.state.dictionary_resolver
+        names = []
+        if resolver is not None:
+            for raw in sorted(resolver.dictionary.system_status.enums):
+                name = resolver.get_system_enum_name(raw)
+                names.append(name if name and name.strip() else f"0x{raw:04X}")
+        # Before the resolver is installed, decoded values still originate from
+        # the device dictionary. Do not substitute integration-defined labels.
+        for parameter in self.coordinator.state.system_status.data or ():
+            if parameter.format == HeatPumpSystemStatusDecoder.FORMAT_ENUM:
+                names.append(self._resolve_enum_value(parameter))
+        return list(dict.fromkeys(names))
 
     @property
     def parameter(self) -> HeatPumpStatusParameter | None:
@@ -286,14 +312,8 @@ class HeatmiSystemStatusSensor(HeatmiEntity, SensorEntity):
         if parameter is None:
             return None
 
-        if self.device_class == SensorDeviceClass.ENUM:
-
-            value = str(parameter.value).strip().lower()
-
-            if value not in self.options:
-                return None
-
-            return value
+        if parameter.format == HeatPumpSystemStatusDecoder.FORMAT_ENUM:
+            return self._resolve_enum_value(parameter)
 
         return parameter.value
 
@@ -311,5 +331,7 @@ class HeatmiSystemStatusSensor(HeatmiEntity, SensorEntity):
 
         if parameter is not None:
             attributes["raw_value"] = f"0x{parameter.raw_value:04X}"
+            if parameter.format == HeatPumpSystemStatusDecoder.FORMAT_ENUM:
+                attributes["resolved_value"] = self._resolve_enum_value(parameter)
 
         return attributes

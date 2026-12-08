@@ -182,12 +182,15 @@ async def test_frontend_registration(monkeypatch):
     register_panel = AsyncMock()
     monkeypatch.setattr(frontend, "add_extra_js_url", register_module)
     monkeypatch.setattr(panel_custom, "async_register_panel", register_panel)
-    from custom_components.heatmi_local import temperature_shortcuts
+    from custom_components.heatmi_local import temperature_shortcuts, settings
 
     setup_shortcuts = Mock()
+    setup_settings = Mock()
+    monkeypatch.setattr(settings, "async_setup_settings", setup_settings)
     monkeypatch.setattr(temperature_shortcuts, "async_setup_shortcuts", setup_shortcuts)
     assert await async_setup(hass, {})
     setup_shortcuts.assert_called_once_with(hass)
+    setup_settings.assert_called_once_with(hass)
     configs = http.async_register_static_paths.await_args.args[0]
     assert len(configs) == 6
     assert {config.url_path for config in configs[1:]} == {

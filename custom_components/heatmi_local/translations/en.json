@@ -357,6 +357,10 @@
     "unsupported_device": {
       "title": "Heatmi Local: unsupported device",
       "description": "The device returned an incompatible format for required Heatmi data. Automatic reconnection has stopped. Check that the IP address and connection details point to the intended heat pump. Reload the integration after resolving the problem."
+    },
+    "dictionary_overrides": {
+      "title": "Heatmi Local: user dictionary unavailable",
+      "description": "Original names are in use. Open Heatmi Local → Settings → Dictionaries to download the preserved files or recover the dictionary. Editing is blocked until recovery."
     }
   }
 }

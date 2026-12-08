@@ -13,6 +13,14 @@ from custom_components.heatmi_local.heatmi.decoders.system_status import (
     HeatPumpStatusParameter,
 )
 
+from custom_components.heatmi_local.const import CONF_DEVICE_ID
+from custom_components.heatmi_local.heatmi.dictionary import HeatmiDictionary
+from custom_components.heatmi_local.heatmi.dictionary_overrides import (
+    HeatmiDictionaryOverrides,
+    HeatmiDictionarySection,
+)
+from custom_components.heatmi_local.heatmi.dictionary_resolver import HeatmiDictionaryResolver
+
 from test_ha_entities import get_entity_id, setup_entry
 
 
@@ -113,6 +121,11 @@ async def system_entry(hass, device_data, runtime_mocks):
     state = entry.runtime_data.state
 
     session_id = state.start_session()
+    dictionary = HeatmiDictionary(device_id=entry.data[CONF_DEVICE_ID])
+    dictionary.update_system_status_definitions(create_system_parameters(), {0x0174: "ON", 0x0175: "OFF"})
+    state.set_dictionary_resolver(HeatmiDictionaryResolver(
+        dictionary, HeatmiDictionaryOverrides(device_id=dictionary.device_id)
+    ))
 
     publish_system(entry, create_system_parameters())
 
@@ -176,9 +189,9 @@ async def test_system_temperature_metadata(
 @pytest.mark.parametrize(
     ("index", "expected"),
     [
-        (5, "on"),
-        (6, "off"),
-        (7, "on"),
+        (5, "ON"),
+        (6, "OFF"),
+        (7, "ON"),
     ],
 )
 async def test_system_enum_values(
@@ -191,7 +204,7 @@ async def test_system_enum_values(
 
     assert state.state == expected
     assert state.attributes["device_class"] == SensorDeviceClass.ENUM
-    assert set(state.attributes["options"]) == {"on", "off"}
+    assert set(state.attributes["options"]) == {"ON", "OFF"}
 
 
 @pytest.mark.parametrize(
@@ -231,11 +244,11 @@ async def test_system_temperature_update(
 @pytest.mark.parametrize(
     ("value", "raw_value", "expected"),
     [
-        ("ON", 0x0174, "on"),
-        ("OFF", 0x0175, "off"),
-        ("On", 0x0174, "on"),
-        ("Off", 0x0175, "off"),
-        (" ON ", 0x0174, "on"),
+        ("ON", 0x0174, "ON"),
+        ("OFF", 0x0175, "OFF"),
+        ("On", 0x0174, "ON"),
+        ("Off", 0x0175, "OFF"),
+        (" ON ", 0x0174, "ON"),
     ],
 )
 async def test_system_enum_update(
@@ -278,7 +291,7 @@ async def test_unknown_system_enum_value(hass, system_entry):
 
     state = get_system_state(hass, system_entry, 5)
 
-    assert state.state == "unknown"
+    assert state.state == "0x0199"
     assert state.attributes["raw_value"] == "0x0199"
 
 
@@ -298,13 +311,13 @@ async def test_system_enum_restored(hass, system_entry):
 
     entity_id = get_system_entity_id(hass, system_entry, 5)
 
-    assert hass.states.get(entity_id).state == "unknown"
+    assert hass.states.get(entity_id).state == "0x0199"
 
     publish_system(system_entry, create_system_parameters())
 
     await hass.async_block_till_done()
 
-    assert hass.states.get(entity_id).state == "on"
+    assert hass.states.get(entity_id).state == "ON"
     assert get_system_entity_id(hass, system_entry, 5) == entity_id
 
 
@@ -442,7 +455,7 @@ async def test_missing_system_parameter(hass, system_entry):
 
     await hass.async_block_till_done()
 
-    assert hass.states.get(entity_id).state == "on"
+    assert hass.states.get(entity_id).state == "ON"
     assert get_system_entity_id(hass, system_entry, 7) == entity_id
 
 
@@ -572,3 +585,35 @@ async def test_system_disconnect_and_reconnect(hass, system_entry):
         assert get_system_entity_id(
             hass, system_entry, index
         ) == entity_id
+
+
+async def test_live_dictionary_names_and_enum_values(hass, system_entry):
+    state = system_entry.runtime_data.state
+    resolver = state.dictionary_resolver
+    registry = er.async_get(hass)
+    sensor_id = get_system_entity_id(hass, system_entry, 5)
+    original_id = registry.async_get(sensor_id).unique_id
+    assert registry.async_get(sensor_id).original_name == "Wyjście S3V1"
+    assert registry.async_get(sensor_id).translation_key is None
+    overrides = resolver.overrides.clone()
+    overrides.set_override(HeatmiDictionarySection.SYSTEM_STATUS_NAMES,
+                           overrides.system_status_key(5, 0xFFFE), "Zawór testowy")
+    overrides.set_override(HeatmiDictionarySection.SYSTEM_STATUS_ENUMS,
+                           overrides.system_enum_key(0x0174), "Otwarty")
+    resolver.replace_overrides(overrides)
+    state.notify_dictionary_changed()
+    await hass.async_block_till_done()
+    assert registry.async_get(sensor_id).original_name == "Zawór testowy"
+    assert hass.states.get(sensor_id).attributes["friendly_name"].endswith("Zawór testowy")
+    assert hass.states.get(sensor_id).state == "Otwarty"
+    assert hass.states.get(sensor_id).attributes["raw_value"] == "0x0174"
+    assert set(hass.states.get(sensor_id).attributes["options"]) == {"Otwarty", "OFF"}
+    registry.async_update_entity(sensor_id, name="Moja nazwa HA")
+    resolver.replace_overrides(HeatmiDictionaryOverrides(device_id=resolver.dictionary.device_id))
+    state.notify_dictionary_changed()
+    await hass.async_block_till_done()
+    assert registry.async_get(sensor_id).original_name == "Wyjście S3V1"
+    assert registry.async_get(sensor_id).name == "Moja nazwa HA"
+    assert registry.async_get(sensor_id).unique_id == original_id
+    assert get_system_entity_id(hass, system_entry, 5) == sensor_id
+    assert hass.states.get(sensor_id).state == "ON"
