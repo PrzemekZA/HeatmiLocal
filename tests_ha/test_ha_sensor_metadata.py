@@ -36,6 +36,7 @@ TRANSLATION_FILES = (
 )
 
 BASIC_SENSOR_KEYS = {
+    "connection_status",
     "dhw_temperature",
     "zone1_heating_emitter_type",
     "zone2_heating_emitter_type",
@@ -161,7 +162,7 @@ def test_all_sensor_translations_present(relative_path):
 
     assert set(sensors) == EXPECTED_SENSOR_KEYS
 
-    assert len(sensors) == 57
+    assert len(sensors) == 58
 
     for sensor in sensors.values():
         assert sensor["name"].strip()
@@ -288,7 +289,7 @@ def test_sensor_translation_keys_are_unique():
         ),
     ]
 
-    assert len(keys) == 57
+    assert len(keys) == 58
 
     assert len(keys) == len(set(keys))
 

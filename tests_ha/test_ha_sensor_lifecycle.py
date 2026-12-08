@@ -95,12 +95,12 @@ async def test_all_platforms_coexist(hass, full_entry):
     assert counts == {
         "climate": 2,
         "water_heater": 1,
-        "sensor": 38,
+        "sensor": 39,
         "binary_sensor": 3,
         "button": 1,
     }
 
-    assert sum(counts.values()) == 45
+    assert sum(counts.values()) == 46
 
 
 async def test_all_entities_share_one_device(hass, full_entry):
@@ -113,7 +113,7 @@ async def test_all_entities_share_one_device(hass, full_entry):
     entities = get_registry_entries(hass, full_entry)
 
     assert len(devices) == 1
-    assert len(entities) == 45
+    assert len(entities) == 46
 
     device = devices[0]
 
@@ -132,7 +132,7 @@ async def test_all_entities_enabled_by_default(hass, full_entry):
 
     entities = get_registry_entries(hass, full_entry)
 
-    assert len(entities) == 45
+    assert len(entities) == 46
 
     for entity in entities:
 
@@ -153,7 +153,7 @@ async def test_all_unique_ids_are_distinct(hass, full_entry):
         for entity in entities
     }
 
-    assert len(unique_ids) == 45
+    assert len(unique_ids) == 46
 
     prefix = f"{full_entry.data[CONF_DEVICE_ID]}_"
 
@@ -185,7 +185,7 @@ async def test_repeated_reports_do_not_duplicate_entities(
 
     after = get_registered_ids(hass, full_entry)
 
-    assert len(after) == 45
+    assert len(after) == 46
     assert before == after
 
 
@@ -259,7 +259,7 @@ async def test_module_error_does_not_affect_other_platforms(
         assert hass.states.get(entity.entity_id).state != "unavailable"
 
 
-async def test_all_entities_unavailable_after_disconnect(
+async def test_data_entities_unavailable_after_disconnect(
     hass,
     full_entry,
 ):
@@ -275,14 +275,14 @@ async def test_all_entities_unavailable_after_disconnect(
 
     await hass.async_block_till_done()
 
-    assert len(registered_ids) == 45
+    assert len(registered_ids) == 46
 
-    for entity_id in registered_ids.values():
+    for unique_id, entity_id in registered_ids.items():
 
         entity_state = hass.states.get(entity_id)
 
         assert entity_state is not None
-        assert entity_state.state == "unavailable"
+        assert entity_state.state == ("reconnecting" if unique_id.endswith("_connection_status") else "unavailable")
 
     assert get_registered_ids(hass, full_entry) == registered_ids
 
@@ -371,7 +371,7 @@ async def test_all_entity_ids_preserved_after_reload(
 
     after = get_registered_ids(hass, full_entry)
 
-    assert len(after) == 45
+    assert len(after) == 46
     assert before == after
 
     for entity_id in after.values():
@@ -526,7 +526,7 @@ async def test_user_disabled_entity_preserved_after_reload(
 
     assert hass.states.get(entity_id) is None
 
-    assert len(get_registry_entries(hass, full_entry)) == 45
+    assert len(get_registry_entries(hass, full_entry)) == 46
 
     for other in get_registry_entries(hass, full_entry):
 
@@ -647,7 +647,7 @@ async def test_repeated_reload_does_not_accumulate_listeners(
 
         assert len(
             get_registry_entries(hass, full_entry)
-        ) == 45
+        ) == 46
 
 
 @pytest.fixture
@@ -676,8 +676,8 @@ async def test_two_devices_have_independent_entities(
     first_ids = get_registered_ids(hass, full_entry)
     second_ids = get_registered_ids(hass, second_full_entry)
 
-    assert len(first_ids) == 45
-    assert len(second_ids) == 45
+    assert len(first_ids) == 46
+    assert len(second_ids) == 46
 
     assert not set(first_ids).intersection(second_ids)
 
@@ -774,7 +774,7 @@ async def test_disconnect_does_not_affect_second_device(
     await hass.async_block_till_done()
 
     for entity in get_registry_entries(hass, full_entry):
-        assert hass.states.get(entity.entity_id).state == "unavailable"
+        assert hass.states.get(entity.entity_id).state == ("reconnecting" if entity.unique_id.endswith("_connection_status") else "unavailable")
 
     for entity in get_registry_entries(hass, second_full_entry):
         assert hass.states.get(entity.entity_id).state != "unavailable"

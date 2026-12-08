@@ -67,6 +67,9 @@ class HeatmiClient:
     CONTROL_OPERATION_TIMEOUT = 300.0
     RECONNECT_DELAYS = (2, 5, 10, 30, 60)
     BASIC_SYNC_TIMEOUT = 30.0
+    BASIC_REPORT_TIMEOUT = 60.0
+    BASIC_REPORT_CHECK_INTERVAL = 5.0
+    BASIC_REPORT_SECTIONS = (("zone1", 106), ("zone2", 108), ("dhw", 110))
 
     DHW_CONFIRMATION_TIMEOUT = 10.0
     DHW_MAX_WRITE_ATTEMPTS = 3
@@ -99,6 +102,7 @@ class HeatmiClient:
 
         self._lost = asyncio.Event()
         self._basic = asyncio.Event()
+        self._basic_report_times: dict[str, tuple[int, float]] = {}
 
         self._error = None
         self._terminal_error: HeatmiConnectionRejectedError | None = None
@@ -451,7 +455,11 @@ class HeatmiClient:
 
             basic = HeatPumpBasicDecoder.decode_dps(response)
 
-            self.state.update_basic(basic, session)
+            if self.state.update_basic(basic, session):
+                now = time.monotonic()
+                for section, _ in self.BASIC_REPORT_SECTIONS:
+                    if getattr(basic, section) is not None:
+                        self._basic_report_times[section] = (session, now)
 
             if self.state.zone1.available and self.state.dhw.available:
 
@@ -527,6 +535,27 @@ class HeatmiClient:
             except (ValueError, TypeError):
 
                 _LOGGER.debug("Invalid response page")
+
+    def _expire_basic_reports(self, session: int) -> None:
+        """Invalidate only received sections that have stopped reporting."""
+        if self._lost.is_set() or not self.state.is_ready or self.state.session_id != session:
+            return
+
+        now = time.monotonic()
+        for section, dps in self.BASIC_REPORT_SECTIONS:
+            report = self._basic_report_times.get(section)
+            if report is None or report[0] != session:
+                continue
+            if now - report[1] < self.BASIC_REPORT_TIMEOUT or not getattr(self.state, section).available:
+                continue
+            if self.state.set_section_error(section, "Basic DPS report timeout.", session):
+                _LOGGER.warning("Basic DPS %d report timeout; %s data unavailable.", dps, section)
+
+    async def _watch_basic_reports(self, session: int) -> None:
+        """Check report freshness without sending commands or occupying the queue."""
+        while not self._lost.is_set() and self.state.is_connected and self.state.session_id == session:
+            self._expire_basic_reports(session)
+            await asyncio.sleep(self.BASIC_REPORT_CHECK_INTERVAL)
 
     async def _refresh_external(self):
 
@@ -1790,7 +1819,7 @@ class HeatmiClient:
 
             while True:
 
-                sync = lost = None
+                sync = lost = watchdog = None
 
                 self._lost.clear()
                 self._basic.clear()
@@ -1804,6 +1833,7 @@ class HeatmiClient:
 
                     await self.device.connect(timeout=3)
 
+                    self._basic_report_times.clear()
                     session = self.state.start_session()
 
                     await self.queue.start()
@@ -1839,7 +1869,10 @@ class HeatmiClient:
 
                         self._external_task = asyncio.create_task(self._refresh_external())
 
-                    await lost
+                    watchdog = asyncio.create_task(self._watch_basic_reports(session), name="heatmi-basic-watchdog")
+                    await asyncio.wait((lost, watchdog), return_when=asyncio.FIRST_COMPLETED)
+                    if watchdog.done():
+                        await watchdog
 
                     raise ConnectionError(
                         self._error or "Connection lost"
@@ -1870,7 +1903,7 @@ class HeatmiClient:
 
                     tasks = [
                         t
-                        for t in (sync, lost, self._external_task)
+                        for t in (sync, lost, watchdog, self._external_task)
                         if t is not None
                     ]
 

@@ -836,3 +836,57 @@ def test_defrost_png_asset_decodes_with_transparency(browser):
         assert any(pixels[i+3] == 255 and min(pixels[i:i+3]) > 235 for i in range(0,len(pixels),4))
     finally:
         page.close()
+
+
+@pytest.mark.parametrize("status,label", [
+    ("disconnected", "Rozłączono"), ("connecting", "Nawiązywanie połączenia"),
+    ("synchronizing", "Synchronizacja danych"), ("connected", "Połączono"),
+    ("reconnecting", "Odzyskiwanie połączenia"),
+    ("authentication_failed", "Błąd uwierzytelniania"), ("unsupported_device", "Nieobsługiwane urządzenie"),
+    ("unavailable", "Niedostępny"),
+])
+def test_panel_connection_status_without_thermostats(page, status, label):
+    page.evaluate('''status => {
+      hass.states={"sensor.renamed_status":{entity_id:"sensor.renamed_status",state:status,attributes:{heatmi_connection_status:true}}};
+      const p=document.createElement("heatmi-thermostat-panel");p.hass=hass;document.body.append(p);
+    }''', status)
+    panel = page.locator("heatmi-thermostat-panel")
+    expect(panel.locator("#connectionStatus")).to_be_visible()
+    expect(panel.locator("#connectionStatus")).to_contain_text(label)
+    expect(panel.locator("heatmi-thermostat-card")).to_have_count(0)
+    expect(panel.locator(".connection-row")).to_have_attribute("data-state", "unknown" if status == "unavailable" else status)
+
+
+def test_panel_connection_updates_and_stale_sections(page):
+    page.evaluate('''() => {
+      hass.states["sensor.status"]={entity_id:"sensor.status",state:"connected",attributes:{heatmi_connection_status:true,stale_sections:["zone2","dhw"]}};
+      const p=document.createElement("heatmi-thermostat-panel");p.hass=hass;document.body.append(p);
+    }''')
+    panel = page.locator("heatmi-thermostat-panel")
+    expect(panel.locator(".connection-value")).to_have_text("Połączono")
+    expect(panel.locator(".connection-stale")).to_have_text("Brak aktualnych danych: Strefa 2, CWU")
+    assert panel.locator("#connectionStatus").bounding_box()["y"] < panel.locator(".grid").bounding_box()["y"]
+    page.evaluate('''() => {hass.states["sensor.status"].attributes.stale_sections=[];update();}''')
+    expect(panel.locator(".connection-stale")).to_have_count(0)
+    page.evaluate('''() => {hass.states["sensor.status"].state="reconnecting";update();}''')
+    expect(panel.locator(".connection-value")).to_have_text("Odzyskiwanie połączenia")
+    page.evaluate('''() => {delete hass.states["sensor.status"];update();}''')
+    expect(panel.locator(".connection-value")).to_have_text("Niedostępny")
+    expect(panel.locator("heatmi-thermostat-card")).to_have_count(2)
+
+
+def test_panel_connection_status_multiple_devices_and_language(page):
+    page.evaluate('''() => {
+      hass.language="en";hass.user={is_admin:true};
+      for(const [id,state,name] of [["one","connected","Pump one"],["two","authentication_failed","Pump two"]])
+        hass.states["sensor."+id]={entity_id:"sensor."+id,state,attributes:{heatmi_connection_status:true,friendly_name:name}};
+      hass.states["sensor.other"]={entity_id:"sensor.other",state:"connected",attributes:{friendly_name:"Unrelated"}};
+      const p=document.createElement("heatmi-thermostat-panel");p.hass=hass;document.body.append(p);
+    }''')
+    panel = page.locator("heatmi-thermostat-panel")
+    expect(panel.locator(".connection-row")).to_have_count(2)
+    expect(panel.locator(".connection-row").nth(0)).to_contain_text("Pump one:Connected")
+    expect(panel.locator(".connection-row").nth(1)).to_contain_text("Pump two:Authentication failed")
+    expect(panel.locator("#connectionStatus")).not_to_contain_text("Unrelated")
+    panel.locator("#settings").click()
+    expect(panel.locator("#connectionStatus")).to_be_hidden()

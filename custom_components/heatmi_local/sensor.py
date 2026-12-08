@@ -8,6 +8,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import UnitOfTemperature
 from homeassistant.core import callback
+from homeassistant.helpers.entity import EntityCategory
 
 from .configuration_enum import (
     get_configuration_enum_name,
@@ -21,6 +22,7 @@ from .heatmi.decoders.system_status import (
     HeatPumpSystemStatusDecoder,
 )
 from .heatmi.parameter_write_policy import HeatmiParameterWritePolicy
+from .heatmi.state import HeatmiConnectionStatus
 from .module_status_sensor import HeatmiModuleStatusSensor
 from .sensor_descriptions import SYSTEM_STATUS_DESCRIPTIONS
 
@@ -37,6 +39,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
     coordinator = entry.runtime_data
     added_sensors: set[str] = set()
+    async_add_entities([HeatmiConnectionStatusSensor(coordinator, entry)])
 
     @callback
     def discover_sensors():
@@ -133,6 +136,33 @@ async def async_setup_entry(hass, entry, async_add_entities):
     entry.async_on_unload(coordinator.async_add_listener(discover_sensors))
 
     discover_sensors()
+
+
+class HeatmiConnectionStatusSensor(HeatmiEntity, SensorEntity):
+    """Connection lifecycle status, available even when pump data is unavailable."""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = [status.value for status in HeatmiConnectionStatus]
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = True
+    _attr_icon = "mdi:connection"
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry, "connection_status")
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def native_value(self) -> str:
+        return self.coordinator.state.connection_status.value
+
+    @property
+    def extra_state_attributes(self):
+        state = self.coordinator.state
+        stale = [section for section in ("zone1", "zone2", "dhw") if state.is_ready and getattr(state, section).is_stale]
+        return {"heatmi_connection_status": True, "stale_sections": stale}
 
 
 class HeatmiDhwTemperatureSensor(HeatmiEntity, SensorEntity):

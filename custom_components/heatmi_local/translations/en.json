@@ -150,6 +150,18 @@
       }
     },
     "sensor": {
+      "connection_status": {
+        "name": "Connection status",
+        "state": {
+          "disconnected": "Disconnected",
+          "connecting": "Connecting",
+          "synchronizing": "Synchronizing data",
+          "connected": "Connected",
+          "reconnecting": "Reconnecting",
+          "authentication_failed": "Authentication failed",
+          "unsupported_device": "Unsupported device"
+        }
+      },
       "dhw_temperature": {
         "name": "DHW temperature"
       },

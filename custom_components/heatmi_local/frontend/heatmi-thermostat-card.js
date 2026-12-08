@@ -7,6 +7,10 @@ Object.assign(LABELS.en, { shortcuts: "Quick settings", edit: "Edit", add: "Add"
 Object.assign(LABELS.pl, { shortcuts: "Szybkie ustawienia", edit: "Edytuj", add: "Dodaj", save: "Zapisz", cancel: "Anuluj", remove: "Usuń", up: "Przesuń wyżej", down: "Przesuń niżej", empty: "", storageError: "Nie można odczytać lub zapisać skrótów. Otwórz ponownie edytor, aby odświeżyć dane.", rangeUnknown: "Brak zakresu ręcznej regulacji", shortcutInput: "Nowy skrót (°C)", preview: "Podgląd", currentMarker: "Aktualna", targetMarker: "Zadana", loading: "Wczytywanie skrótów…" });
 Object.assign(LABELS.en, { floorHeating: "Underfloor heating", radiator: "Radiator", convector: "Convector", dhw: "Domestic hot water", unknownEmitter: "Unknown emitter", defrost: "Defrost active" });
 Object.assign(LABELS.pl, { floorHeating: "Ogrzewanie podłogowe", radiator: "Kaloryfer", convector: "Konwektor", dhw: "Ciepła Woda Użytkowa", unknownEmitter: "Nieznany typ odbiornika", defrost: "Rozmrażanie aktywne" });
+const CONNECTION_LABELS = {
+  en: { title: "Connection status", disconnected: "Disconnected", connecting: "Connecting", synchronizing: "Synchronizing data", connected: "Connected", reconnecting: "Reconnecting", authentication_failed: "Authentication failed – check Device ID and Local Key", unsupported_device: "Unsupported device", unknown: "Unavailable", stale: "Stale data", zone1: "Zone 1", zone2: "Zone 2", dhw: "DHW" },
+  pl: { title: "Stan połączenia", disconnected: "Rozłączono", connecting: "Nawiązywanie połączenia", synchronizing: "Synchronizacja danych", connected: "Połączono", reconnecting: "Odzyskiwanie połączenia", authentication_failed: "Błąd uwierzytelniania – sprawdź Device ID i Local Key", unsupported_device: "Nieobsługiwane urządzenie", unknown: "Niedostępny", stale: "Brak aktualnych danych", zone1: "Strefa 1", zone2: "Strefa 2", dhw: "CWU" },
+};
 const labels = (hass) => LABELS[hass?.language?.toLowerCase().startsWith("pl") ? "pl" : "en"];
 const isHeatmi = (state) => Boolean(state?.attributes?.heatmi_thermostat && /^(climate|water_heater)\./.test(state.entity_id));
 const isNumber = (n) => typeof n === "number" && Number.isFinite(n);
@@ -432,8 +436,9 @@ class HeatmiThermostatCard extends HTMLElement {
 class HeatmiThermostatPanel extends HTMLElement {
   constructor() {
     super(); this.attachShadow({ mode: "open" });
-    this.shadowRoot.innerHTML = `<style>:host{display:block;color:var(--primary-text-color)}header{display:flex;align-items:center;gap:12px;padding:12px 20px;background:var(--app-header-background-color,var(--primary-color));color:var(--app-header-text-color,#fff)}h1{font-size:20px;font-weight:500;margin:0}.grid{padding:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;max-width:1150px;margin:auto}.empty{padding:24px;text-align:center;color:var(--secondary-text-color)}[hidden]{display:none!important}</style><header><ha-menu-button></ha-menu-button><h1>Heatmi Local</h1><button id="settings" hidden style="margin-left:auto;font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:6px;padding:8px;cursor:pointer"></button></header><div class="grid"></div><div class="empty"></div><div id="settingsHost" hidden></div>`;
+    this.shadowRoot.innerHTML = `<style>:host{display:block;color:var(--primary-text-color)}header{display:flex;align-items:center;gap:12px;padding:12px 20px;background:var(--app-header-background-color,var(--primary-color));color:var(--app-header-text-color,#fff)}h1{font-size:20px;font-weight:500;margin:0}.grid{padding:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;max-width:1150px;margin:auto}.empty{padding:24px;text-align:center;color:var(--secondary-text-color)}.connection-status{max-width:1150px;margin:16px auto 0;padding:0 16px;box-sizing:border-box}.connection-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;background:var(--ha-card-background,var(--card-background-color));border:1px solid var(--divider-color);border-radius:var(--ha-card-border-radius,12px);margin-bottom:6px}.connection-dot{width:10px;height:10px;flex:0 0 10px;border-radius:50%;background:var(--secondary-text-color)}.connection-row[data-state="connected"] .connection-dot{background:var(--success-color,#22a06b)}.connection-row[data-state="connecting"] .connection-dot,.connection-row[data-state="synchronizing"] .connection-dot,.connection-row[data-state="reconnecting"] .connection-dot{background:var(--warning-color,#e99c28)}.connection-row[data-state="disconnected"] .connection-dot,.connection-row[data-state="authentication_failed"] .connection-dot,.connection-row[data-state="unsupported_device"] .connection-dot{background:var(--error-color,#d32f2f)}.connection-stale{color:var(--warning-color,#e99c28);font-size:.9em;flex-basis:100%}.connection-value{font-weight:500}[hidden]{display:none!important}</style><header><ha-menu-button></ha-menu-button><h1>Heatmi Local</h1><button id="settings" hidden style="margin-left:auto;font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:6px;padding:8px;cursor:pointer"></button></header><div id="connectionStatus" class="connection-status" role="status" aria-live="polite"></div><div class="grid"></div><div class="empty"></div><div id="settingsHost" hidden></div>`;
     this._cards = new Map();
+    this._connectionSnapshot = null;
     this._settingsOpen = false;
     this.shadowRoot.getElementById("settings").addEventListener("click",()=>{
       const host=this.shadowRoot.getElementById("settingsHost"), panel=host.firstElementChild;
@@ -449,9 +454,31 @@ class HeatmiThermostatPanel extends HTMLElement {
     const menu = this.shadowRoot.querySelector("ha-menu-button");
     menu.hass = this._hass; menu.narrow = this._narrow;
   }
+  _renderConnectionStatus() {
+    const host = this.shadowRoot.getElementById("connectionStatus");
+    const lang = this._hass.language?.toLowerCase().startsWith("pl") ? "pl" : "en";
+    const t = CONNECTION_LABELS[lang];
+    const statusEntities = Object.values(this._hass.states || {}).filter(s => s.entity_id.startsWith("sensor.") && s.attributes?.heatmi_connection_status === true).sort((a,b) => a.entity_id.localeCompare(b.entity_id));
+    const rows = statusEntities.length ? statusEntities : [{state:"unknown",attributes:{}}];
+    const model = rows.map(s => ({state:Object.hasOwn(t,s.state) && ["disconnected","connecting","synchronizing","connected","reconnecting","authentication_failed","unsupported_device"].includes(s.state) ? s.state : "unknown",name:statusEntities.length > 1 ? (s.attributes.friendly_name || s.entity_id) : t.title,stale:Array.isArray(s.attributes.stale_sections) ? s.attributes.stale_sections.filter(section => ["zone1","zone2","dhw"].includes(section)) : []}));
+    const snapshot = JSON.stringify([lang,model]);
+    if (snapshot === this._connectionSnapshot) return;
+    this._connectionSnapshot = snapshot;
+    const nodes = model.map(s => {
+      const row = document.createElement("div"); row.className = "connection-row"; row.dataset.state = s.state;
+      const dot = document.createElement("span"); dot.className = "connection-dot"; dot.setAttribute("aria-hidden","true");
+      const name = document.createElement("span"); name.textContent = s.name + ":";
+      const value = document.createElement("span"); value.className = "connection-value"; value.textContent = t[s.state];
+      row.append(dot,name,value);
+      if (s.state === "connected" && s.stale.length) { const warning = document.createElement("span"); warning.className = "connection-stale"; warning.textContent = t.stale + ": " + s.stale.map(section => t[section]).join(", "); row.append(warning); }
+      return row;
+    });
+    host.replaceChildren(...nodes);
+  }
   _render() {
     if (!this._hass) return;
     this._updateMenu();
+    this._renderConnectionStatus();
     const grid = this.shadowRoot.querySelector(".grid"), empty = this.shadowRoot.querySelector(".empty");
     const states = Object.values(this._hass.states || {}).filter(s => isHeatmi(s) || (this._cards.has(s.entity_id) && ["unavailable", "unknown"].includes(s.state))).sort((a,b) => a.entity_id.localeCompare(b.entity_id));
     const ids = new Set(states.map(s => s.entity_id));
@@ -473,6 +500,7 @@ class HeatmiThermostatPanel extends HTMLElement {
     if(!admin){this._settingsOpen=false;host.replaceChildren();}
     settings.hidden=!admin;settings.textContent=this._settingsOpen?(pl?"Termostaty":"Thermostats"):(pl?"Ustawienia":"Settings");
     host.hidden=!this._settingsOpen;grid.hidden=this._settingsOpen;
+    this.shadowRoot.getElementById("connectionStatus").hidden=this._settingsOpen;
     if(host.firstElementChild)host.firstElementChild.hass=this._hass;
     empty.hidden = this._settingsOpen || states.length > 0;
     empty.textContent = this._hass.language?.toLowerCase().startsWith("pl") ? "Brak dostępnych termostatów Heatmi Local." : "No Heatmi Local thermostats available.";

@@ -212,7 +212,7 @@ async def test_no_duplicate_entities(hass, ready_entry):
         ready_entry.entry_id,
     )
 
-    assert len(before) == 10
+    assert len(before) == 11
 
     for _ in range(5):
 
@@ -230,7 +230,7 @@ async def test_no_duplicate_entities(hass, ready_entry):
         ready_entry.entry_id,
     )
 
-    assert len(after) == 10
+    assert len(after) == 11
 
     assert {item.entity_id for item in before} == {
         item.entity_id for item in after
@@ -251,7 +251,7 @@ async def test_entities_share_device(hass, ready_entry):
         ready_entry.entry_id,
     )
 
-    assert len(entities) == 10
+    assert len(entities) == 11
     assert len(devices) == 1
 
     assert all(

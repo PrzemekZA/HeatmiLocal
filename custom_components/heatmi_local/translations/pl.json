@@ -150,6 +150,18 @@
       }
     },
     "sensor": {
+      "connection_status": {
+        "name": "Stan połączenia",
+        "state": {
+          "disconnected": "Rozłączono",
+          "connecting": "Nawiązywanie połączenia",
+          "synchronizing": "Synchronizacja danych",
+          "connected": "Połączono",
+          "reconnecting": "Odzyskiwanie połączenia",
+          "authentication_failed": "Błąd uwierzytelniania",
+          "unsupported_device": "Nieobsługiwane urządzenie"
+        }
+      },
       "dhw_temperature": {
         "name": "Temperatura CWU"
       },
