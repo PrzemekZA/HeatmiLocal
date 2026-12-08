@@ -19,9 +19,9 @@ const point = (fraction, radius = 137) => {
   const angle = (135 + clamp(fraction, 0, 1) * 270) * Math.PI / 180;
   return [180 + radius * Math.cos(angle), 172 + radius * Math.sin(angle)];
 };
-const arc = (fraction = 1, radius = 137) => {
-  const end = clamp(fraction, 0, 1);
-  return `M ${point(0, radius).join(" ")} A ${radius} ${radius} 0 ${end > 2/3 ? 1 : 0} 1 ${point(end, radius).join(" ")}`;
+const arc = (fraction = 1, radius = 137, startFraction = 0) => {
+  const start = clamp(startFraction, 0, 1), end = clamp(fraction, 0, 1);
+  return `M ${point(start, radius).join(" ")} A ${radius} ${radius} 0 ${end - start > 2/3 ? 1 : 0} 1 ${point(end, radius).join(" ")}`;
 };
 const SVG_NS = "http://www.w3.org/2000/svg";
 const shortcutEvent = "heatmi-temperature-shortcuts-changed";
@@ -42,11 +42,12 @@ class HeatmiThermostatCard extends HTMLElement {
       .dial svg { display:block; width:100%; height:100%; overflow:visible; }
       .track { fill:none; stroke:var(--divider-color,#aaa); stroke-width:19; stroke-linecap:round; }
       .fill { fill:none; stroke:var(--heatmi-heating-color,#e68b56); stroke-width:19; stroke-linecap:round; }
+      .difference { fill:none; stroke:var(--heatmi-dhw-difference-color,#c66b32); stroke-width:19; stroke-linecap:round; pointer-events:none; }
       .ticks line { stroke:var(--secondary-text-color,#777); stroke-width:1.5; opacity:.55; }
       .ticks text { fill:var(--secondary-text-color,#777); font-size:11px; text-anchor:middle; dominant-baseline:middle; }
       .target-marker { fill:var(--heatmi-heating-color,#e68b56); stroke:var(--card-background-color,#fff); stroke-width:3; }
       .dial[data-enabled="false"] .target-marker { fill:var(--disabled-text-color,#a1a1aa); }
-      .current-marker { fill:var(--heatmi-current-color,#c62828); stroke:var(--card-background-color,#fff); stroke-width:2; pointer-events:none; }
+      .current-marker { fill:var(--heatmi-current-color,#c62828); stroke:var(--card-background-color,#fff); stroke-width:3; pointer-events:none; }
       .hit { fill:none; stroke:transparent; stroke-width:48; stroke-linecap:round; pointer-events:none; }
       .dial[data-writable="true"] #scale { touch-action:none; }
       .dial[data-writable="true"] .hit { pointer-events:stroke; cursor:grab; touch-action:none; }
@@ -81,7 +82,7 @@ class HeatmiThermostatCard extends HTMLElement {
       .row { margin-top:14px; } select { width:100%; box-sizing:border-box; margin-top:4px; }
       .status { min-height:1.1em; margin-top:8px; color:var(--secondary-text-color); } .status.error { color:var(--error-color,#b00020); }
       [hidden] { display:none !important; }
-    </style><ha-card><h2 id="title"></h2><div class="dial" id="dial"><svg id="scale" viewBox="0 0 360 320" preserveAspectRatio="xMidYMid meet" role="slider" tabindex="-1"><path id="track" class="track"/><path id="fill" class="fill"/><g id="ticks" class="ticks"/><path id="hit" class="hit"/><circle id="targetMarker" class="target-marker" r="13" hidden/><circle id="currentMarker" class="current-marker" r="7" hidden/></svg><div class="dial-center"><span class="label" id="targetLabel"></span><span class="value" id="target"></span><span id="current" class="hint"></span></div><span class="emitter-icon" id="emitterIcon" role="img"></span></div><div class="controls"><button id="minus" type="button">−</button><span class="hint" id="lock"></span><button id="plus" type="button">+</button></div><div class="mode"><button id="toggleEnabled" type="button"><svg class="power-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M12 3v9 M6.34 6.34a8 8 0 1 0 11.32 0"/></svg><span id="toggleEnabledLabel"></span></button></div><div class="row" id="curveRow"><label for="curve" id="curveLabel"></label><select id="curve"></select><div id="reported" class="hint"></div></div><section class="shortcuts"><div class="shortcut-head"><strong id="shortcutLabel"></strong><button id="editShortcuts" type="button"></button></div><div id="shortcutButtons" class="shortcut-buttons"></div><div id="shortcutEmpty" class="hint"></div><div id="shortcutEditor" class="shortcut-edit" hidden><div id="shortcutItems"></div><div class="shortcut-add"><label><span id="shortcutInputLabel"></span><input id="shortcutInput" type="number" step="1" inputmode="numeric"/></label><button id="addShortcut" type="button"></button></div><div class="shortcut-actions"><button id="cancelShortcuts" type="button"></button><button id="saveShortcuts" type="button"></button></div></div><div id="shortcutStatus" class="shortcut-status" role="status" aria-live="polite"></div></section><div id="status" class="status" role="status" aria-live="polite"></div></ha-card>`;
+    </style><ha-card><h2 id="title"></h2><div class="dial" id="dial"><svg id="scale" viewBox="0 0 360 320" preserveAspectRatio="xMidYMid meet" role="slider" tabindex="-1"><path id="track" class="track"/><path id="fill" class="fill"/><path id="difference" class="difference" hidden/><g id="ticks" class="ticks"/><path id="hit" class="hit"/><circle id="currentMarker" class="current-marker" r="13" hidden/><circle id="targetMarker" class="target-marker" r="13" hidden/></svg><div class="dial-center"><span class="label" id="targetLabel"></span><span class="value" id="target"></span><span id="current" class="hint"></span></div><span class="emitter-icon" id="emitterIcon" role="img"></span></div><div class="controls"><button id="minus" type="button">−</button><span class="hint" id="lock"></span><button id="plus" type="button">+</button></div><div class="mode"><button id="toggleEnabled" type="button"><svg class="power-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M12 3v9 M6.34 6.34a8 8 0 1 0 11.32 0"/></svg><span id="toggleEnabledLabel"></span></button></div><div class="row" id="curveRow"><label for="curve" id="curveLabel"></label><select id="curve"></select><div id="reported" class="hint"></div></div><section class="shortcuts"><div class="shortcut-head"><strong id="shortcutLabel"></strong><button id="editShortcuts" type="button"></button></div><div id="shortcutButtons" class="shortcut-buttons"></div><div id="shortcutEmpty" class="hint"></div><div id="shortcutEditor" class="shortcut-edit" hidden><div id="shortcutItems"></div><div class="shortcut-add"><label><span id="shortcutInputLabel"></span><input id="shortcutInput" type="number" step="1" inputmode="numeric"/></label><button id="addShortcut" type="button"></button></div><div class="shortcut-actions"><button id="cancelShortcuts" type="button"></button><button id="saveShortcuts" type="button"></button></div></div><div id="shortcutStatus" class="shortcut-status" role="status" aria-live="polite"></div></section><div id="status" class="status" role="status" aria-live="polite"></div></ha-card>`;
     this._get("minus").addEventListener("click", () => this._changeTemperature(-1));
     this._get("plus").addEventListener("click", () => this._changeTemperature(1));
     this._get("toggleEnabled").addEventListener("click", () => this._toggleEnabled());
@@ -142,7 +143,7 @@ class HeatmiThermostatCard extends HTMLElement {
     this._dragSignature = signature;
     this._writable = writable;
     const current = !climate && available ? nativeTemperature(a.current_temperature, this._hass) : null;
-    this._renderScale(bounds, target, current, writable, curveActive, enabled, climate);
+    this._renderScale(bounds, target, current, writable, curveActive, enabled);
     this._get("title").textContent = this._config.name || a.friendly_name || this._config.entity;
     if (climate) {
       this._get("targetLabel").textContent = t.target;
@@ -258,7 +259,7 @@ class HeatmiThermostatCard extends HTMLElement {
     return this._call("set_temperature", {temperature: Number(displayNative(value, this._hass).toFixed(1))}, value);
   }
   _changeTemperature(delta) { return this._setTemperature(this._state()?.attributes?.target_water_temperature + delta); }
-  _renderScale(bounds, target, current, writable, curveActive, enabled, climate) {
+  _renderScale(bounds, target, current, writable, curveActive, enabled) {
     const scale = this._get("scale"), t = labels(this._hass);
     const value = this._drag ? this._drag.value : target;
     this._get("dial").dataset.enabled = String(enabled);
@@ -289,19 +290,24 @@ class HeatmiThermostatCard extends HTMLElement {
     }
     const ratio = v => bounds && isNumber(v) ? clamp((v-bounds[0])/(bounds[1]-bounds[0]),0,1) : null;
     const targetRatio = ratio(value), currentRatio = ratio(current);
-    const markerDefinitions = climate
-      ? [["targetMarker", targetRatio, 137], ["currentMarker", currentRatio, 137]]
-      : [["targetMarker", currentRatio, 137], ["currentMarker", targetRatio, 137]];
+    const markerDefinitions = [["targetMarker", targetRatio, 137], ["currentMarker", currentRatio, 137]];
     for (const [id, fraction, radius] of markerDefinitions) {
       const marker = this._get(id); marker.toggleAttribute("hidden", fraction === null);
       if (fraction !== null) { const xy=point(fraction,radius); marker.setAttribute("cx",xy[0]); marker.setAttribute("cy",xy[1]); }
     }
     // Disabled or unavailable equipment always has a neutral track.
     // An enabled, verified active curve fills the entire arc.
-    // For DHW, the primary arc and larger marker track the current water temperature.
-    const fillRatio = !enabled ? null : curveActive ? 1 : climate ? targetRatio : (currentRatio ?? targetRatio);
+    // The primary arc and orange marker track the setpoint for both heating and DHW.
+    const fillRatio = !enabled ? null : curveActive ? 1 : targetRatio;
     const fill = this._get("fill"); fill.setAttribute("d", arc(fillRatio ?? 0));
     fill.toggleAttribute("hidden", fillRatio === null || fillRatio === 0);
+    // DHW alone has a current temperature marker. Overlay the interval between
+    // both markers, also when the current temperature is below the setpoint.
+    const difference = this._get("difference");
+    const showDifference = enabled && targetRatio !== null && currentRatio !== null && targetRatio !== currentRatio;
+    difference.toggleAttribute("hidden", !showDifference);
+    if (showDifference) difference.setAttribute("d", arc(Math.max(targetRatio, currentRatio), 137, Math.min(targetRatio, currentRatio)));
+    else difference.removeAttribute("d");
   }
   _pointerValue(event) {
     const bounds = this._bounds(), scale = this._get("scale"), matrix = scale.getScreenCTM();

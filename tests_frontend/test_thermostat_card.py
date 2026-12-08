@@ -326,7 +326,7 @@ def test_touch_drag_and_cancel(browser):
         page.close()
 
 
-# The fill represents the larger marker (zone setpoint or actual DHW temperature).
+# The primary fill represents the setpoint for heating and DHW.
 def assert_fill_ends_at_target(card):
     assert card.locator("#fill").evaluate('''path => {
       const marker=path.ownerSVGElement.querySelector("#targetMarker");
@@ -336,14 +336,34 @@ def assert_fill_ends_at_target(card):
 
 
 @pytest.mark.parametrize("active", [True, False, None])
-def test_dhw_fill_tracks_current_temperature_not_setpoint(page, active):
+def test_dhw_fill_tracks_setpoint_not_current_temperature(page, active):
     page.evaluate('''active => {hass.states["water_heater.dhw"].attributes.heating_active=active;}''', active)
     card = mount(page, "water_heater.dhw")
     expect(card.locator("#fill")).to_be_visible()
     assert_fill_ends_at_target(card)
     path = card.locator("#fill").get_attribute("d")
+    target, current = (card.locator(f"#{key}") for key in ("targetMarker", "currentMarker"))
+    assert target.evaluate("el => getComputedStyle(el).fill") == "rgb(230, 139, 86)"
+    assert current.evaluate("el => getComputedStyle(el).fill") == "rgb(198, 40, 40)"
+    assert target.get_attribute("r") == current.get_attribute("r") == "13"
+    assert target.evaluate("el => getComputedStyle(el).strokeWidth") == current.evaluate("el => getComputedStyle(el).strokeWidth")
+    for marker, value in ((target, 51), (current, 43)):
+        assert marker.evaluate('''(el, v) => {
+          const a=(135+(v-20)/40*270)*Math.PI/180;
+          return Math.hypot(Number(el.getAttribute("cx"))-180-137*Math.cos(a),
+                            Number(el.getAttribute("cy"))-172-137*Math.sin(a))<0.05;
+        }''', value)
+    original_target = (target.get_attribute("cx"), target.get_attribute("cy"))
+    original_current = (current.get_attribute("cx"), current.get_attribute("cy"))
     page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.current_temperature=52.6;update();}''')
+    assert card.locator("#fill").get_attribute("d") == path
+    assert (target.get_attribute("cx"), target.get_attribute("cy")) == original_target
+    updated_current = (current.get_attribute("cx"), current.get_attribute("cy"))
+    assert updated_current != original_current
+    page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.target_water_temperature=40;update();}''')
     assert card.locator("#fill").get_attribute("d") != path
+    assert (target.get_attribute("cx"), target.get_attribute("cy")) != original_target
+    assert (current.get_attribute("cx"), current.get_attribute("cy")) == updated_current
     assert_fill_ends_at_target(card)
     assert card.locator("#fill").evaluate("el => getComputedStyle(el).opacity") == "1"
 
@@ -362,10 +382,10 @@ def test_curve_full_fill_without_range_and_manual_fill(page):
 
 def test_fill_at_min_max_and_unavailable(page):
     card = mount(page, "water_heater.dhw")
-    page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.current_temperature=20;update();}''')
+    page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.target_water_temperature=20;update();}''')
     expect(card.locator("#fill")).to_be_hidden()
     expect(card.locator("#targetMarker")).to_be_visible()
-    page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.current_temperature=60;update();}''')
+    page.evaluate('''() => {hass.states["water_heater.dhw"].attributes.target_water_temperature=60;update();}''')
     expect(card.locator("#fill")).to_be_visible()
     assert card.locator("#fill").get_attribute("d") == card.locator("#track").get_attribute("d")
     page.evaluate('''() => {hass.states["water_heater.dhw"].state="unavailable";update();}''')
@@ -687,3 +707,52 @@ def test_settings_recovery_requires_confirmation(page):
     editor.locator("#reset").click()
     expect(editor.locator("#recovery")).to_be_hidden()
     assert page.evaluate("settingsCalls.find(m=>m.action==='recover').confirm") is True
+
+
+@pytest.mark.parametrize("target,current", [(40, 50.9), (51, 43), (20, 60), (60, 20)])
+def test_dhw_difference_arc_between_markers(page, target, current):
+    page.evaluate('''([target,current]) => {
+      Object.assign(hass.states["water_heater.dhw"].attributes, {target_water_temperature:target,current_temperature:current});
+    }''', [target, current])
+    card = mount(page, "water_heater.dhw")
+    difference = card.locator("#difference")
+    expect(difference).to_be_visible()
+    assert difference.evaluate("el => getComputedStyle(el).stroke") == "rgb(198, 107, 50)"
+    assert difference.evaluate('''(path, targetFirst) => {
+      const svg=path.ownerSVGElement;
+      const markers=[svg.querySelector("#targetMarker"),svg.querySelector("#currentMarker")];
+      if (!targetFirst) markers.reverse();
+      const length=path.getTotalLength();
+      const endpoints=[path.getPointAtLength(0),path.getPointAtLength(length)];
+      return markers.every((m,i)=>Math.hypot(endpoints[i].x-Number(m.getAttribute("cx")),endpoints[i].y-Number(m.getAttribute("cy")))<0.05);
+    }''', target < current)
+    assert difference.evaluate("el => el.getTotalLength()") == pytest.approx(137 * 1.5 * 3.141592653589793 * abs(target-current)/40, rel=0.001)
+
+
+def test_dhw_layer_order_keeps_current_marker_below_target(page):
+    card = mount(page, "water_heater.dhw")
+    assert card.locator("#currentMarker").evaluate("(marker) => Boolean(marker.compareDocumentPosition(marker.ownerSVGElement.querySelector('#targetMarker')) & Node.DOCUMENT_POSITION_FOLLOWING)") is True
+
+
+def test_dhw_difference_hidden_without_two_distinct_temperatures_or_when_off(page):
+    card = mount(page, "water_heater.dhw")
+    difference = card.locator("#difference")
+    expect(difference).to_be_visible()
+    for state, current in [("on", 51), ("on", None), ("off", 43), ("unavailable", 43)]:
+        page.evaluate('''([state,current]) => {
+          const s=hass.states["water_heater.dhw"];s.state=state;s.attributes.current_temperature=current;update();
+        }''', [state, current])
+        expect(difference).to_be_hidden()
+        assert difference.get_attribute("d") is None
+    page.evaluate('''() => {hass.states["water_heater.dhw"].state="on";update();}''')
+    expect(difference).to_be_visible()
+
+
+def test_heating_zone_has_no_difference_arc(page):
+    card = mount(page, "climate.zone1")
+    expect(card.locator("#difference")).to_be_hidden()
+    expect(card.locator("#currentMarker")).to_be_hidden()
+    page.evaluate('''() => {Object.assign(hass.states["climate.zone1"].attributes,{heating_curve_active:false,manual_temperature_available:true,min_temp:20,max_temp:45,current_temperature:28});update();}''')
+    expect(card.locator("#difference")).to_be_hidden()
+    expect(card.locator("#currentMarker")).to_be_hidden()
+    assert_fill_ends_at_target(card)
