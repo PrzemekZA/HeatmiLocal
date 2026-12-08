@@ -191,6 +191,7 @@ class HeatmiClimateEntity(HeatmiEntity, ClimateEntity):
         parameter = self._curve_parameter if zone is not None else None
         return {
             "heatmi_thermostat": True,
+            "defrost_entity_id": self._defrost_entity_id(),
             "target_water_temperature": zone.target_temperature if zone is not None else None,
             "heatmi_min_temperature": zone.min_temperature if zone is not None else None,
             "heatmi_max_temperature": zone.max_temperature if zone is not None else None,

@@ -124,6 +124,8 @@ def _zone_info(section):
                 else None
             ),
             "heating_active": zone.heating_active,
+            "defrost_flag": zone.defrost_flag,
+            "defrost_active": zone.defrost_active,
         }
 
     return result
@@ -144,6 +146,8 @@ def _dhw_info(section):
             "max_temperature": dhw.max_temperature,
             "current_temperature": dhw.current_temperature,
             "heating_active": dhw.heating_active,
+            "defrost_flag": dhw.defrost_flag,
+            "defrost_active": dhw.defrost_active,
         }
 
     return result

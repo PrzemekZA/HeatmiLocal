@@ -138,6 +138,15 @@
       },
       "dhw_heating_active": {
         "name": "DHW heating active"
+      },
+      "zone1_defrost": {
+        "name": "Zone 1 defrost"
+      },
+      "zone2_defrost": {
+        "name": "Zone 2 defrost"
+      },
+      "dhw_defrost": {
+        "name": "DHW defrost"
       }
     },
     "sensor": {

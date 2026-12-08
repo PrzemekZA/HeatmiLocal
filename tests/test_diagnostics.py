@@ -151,6 +151,7 @@ def populated_client(client, dictionary, parameters):
         heating_emitter_type=HeatingEmitterType.FLOOR_HEATING,
         heating_active=True,
         raw_data=RAW_DATA,
+        defrost_flag=True,
     )
 
     dhw = HeatPumpDhwState(
@@ -162,6 +163,7 @@ def populated_client(client, dictionary, parameters):
         current_temperature=43.2,
         heating_active=False,
         raw_data=RAW_DATA,
+        defrost_flag=True,
     )
 
     client.state.update_basic(
@@ -249,6 +251,10 @@ def test_basic_values(populated_client, scheduler):
     assert basic["zone2"]["data"] is None
     assert basic["dhw"]["data"]["current_temperature"] == 43.2
     assert basic["dhw"]["data"]["heating_active"] is False
+    assert basic["zone1"]["data"]["defrost_flag"] is True
+    assert basic["zone1"]["data"]["defrost_active"] is True
+    assert basic["dhw"]["data"]["defrost_flag"] is True
+    assert basic["dhw"]["data"]["defrost_active"] is False
     assert "raw_data" not in basic["zone1"]["data"]
     assert "raw_data" not in basic["dhw"]["data"]
 

@@ -118,6 +118,7 @@ class HeatmiWaterHeaterEntity(HeatmiEntity, WaterHeaterEntity):
         dhw = self.dhw if self.available else None
         return {
             "heatmi_thermostat": True,
+            "defrost_entity_id": self._defrost_entity_id(),
             "target_water_temperature": dhw.target_temperature if dhw is not None else None,
             "heatmi_min_temperature": dhw.min_temperature if dhw is not None else None,
             "heatmi_max_temperature": dhw.max_temperature if dhw is not None else None,

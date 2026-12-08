@@ -138,6 +138,15 @@
       },
       "dhw_heating_active": {
         "name": "Aktywność grzania CWU"
+      },
+      "zone1_defrost": {
+        "name": "Rozmrażanie strefy 1"
+      },
+      "zone2_defrost": {
+        "name": "Rozmrażanie strefy 2"
+      },
+      "dhw_defrost": {
+        "name": "Rozmrażanie CWU"
       }
     },
     "sensor": {

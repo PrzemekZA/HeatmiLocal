@@ -30,6 +30,25 @@ def get_allowed_heating_curves(
     return ()
 
 
+def _resolve_defrost_active(
+    defrost_flag: bool | None,
+    enabled: bool | None,
+    heating_active: bool | None,
+) -> bool | None:
+    """Attribute the reported defrost flag only to an actively heating section."""
+
+    if defrost_flag is None:
+        return None
+
+    if not defrost_flag or enabled is False or heating_active is False:
+        return False
+
+    if enabled is True and heating_active is True:
+        return True
+
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class HeatPumpZoneState:
     """Heating zone state.
@@ -63,6 +82,16 @@ class HeatPumpZoneState:
 
     raw_data: bytes
 
+    defrost_flag: bool | None = None
+
+    @property
+    def defrost_active(self) -> bool | None:
+        """Return defrost activity attributed to this section."""
+
+        return _resolve_defrost_active(
+            self.defrost_flag, self.enabled, self.heating_active
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class HeatPumpDhwState:
@@ -82,6 +111,16 @@ class HeatPumpDhwState:
     heating_active: bool | None
 
     raw_data: bytes
+
+    defrost_flag: bool | None = None
+
+    @property
+    def defrost_active(self) -> bool | None:
+        """Return defrost activity attributed to this section."""
+
+        return _resolve_defrost_active(
+            self.defrost_flag, self.enabled, self.heating_active
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,10 +150,11 @@ class HeatPumpBasicDecoder:
     OFFSET_CURRENT_TEMPERATURE: ClassVar[int] = 0x1C
     OFFSET_HEATING_EMITTER_TYPE: ClassVar[int] = 0x45
     OFFSET_HEATING_ACTIVE: ClassVar[int] = 0x51
+    OFFSET_DEFROST: ClassVar[int] = 0x57
 
     EXPECTED_PAYLOAD_SIZE: ClassVar[int] = 244
 
-    # Minimum length required to read all currently known fields.
+    # Minimum length for existing mandatory fields; defrost is optional.
     MIN_PAYLOAD_SIZE: ClassVar[int] = 0x52
 
     @staticmethod
@@ -128,6 +168,15 @@ class HeatPumpBasicDecoder:
             return True
 
         return None
+
+    @classmethod
+    def _read_defrost_flag(cls, data: bytes) -> bool | None:
+        """Read the optional flag; DPS 110 uses the hypothesized same offset."""
+
+        if len(data) <= cls.OFFSET_DEFROST:
+            return None
+
+        return cls._read_boolean(data, cls.OFFSET_DEFROST)
 
     @staticmethod
     def _read_uint16(data: bytes, offset: int) -> int:
@@ -187,6 +236,7 @@ class HeatPumpBasicDecoder:
             heating_emitter_type=cls.decode_heating_emitter_type(data[cls.OFFSET_HEATING_EMITTER_TYPE]),
             heating_active=cls._read_boolean(data, cls.OFFSET_HEATING_ACTIVE),
             raw_data=bytes(data),
+            defrost_flag=cls._read_defrost_flag(data),
         )
 
     @classmethod
@@ -203,6 +253,7 @@ class HeatPumpBasicDecoder:
             current_temperature=cls._read_int16(data, cls.OFFSET_CURRENT_TEMPERATURE) / 10.0,
             heating_active=cls._read_boolean(data, cls.OFFSET_HEATING_ACTIVE),
             raw_data=bytes(data),
+            defrost_flag=cls._read_defrost_flag(data),
         )
 
     @classmethod

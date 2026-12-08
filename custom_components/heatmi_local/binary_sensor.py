@@ -27,19 +27,20 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
         for section_key in HEATING_SECTIONS:
 
-            if section_key in added_sensors:
-                continue
-
             section = getattr(coordinator.state, section_key)
 
             if not section.available or section.data is None:
                 continue
 
-            if section.data.heating_active is None:
-                continue
+            heating_key = f"{section_key}_heating_active"
+            if heating_key not in added_sensors and section.data.heating_active is not None:
+                entities.append(HeatmiHeatingActiveSensor(coordinator, entry, section_key))
+                added_sensors.add(heating_key)
 
-            entities.append(HeatmiHeatingActiveSensor(coordinator, entry, section_key))
-            added_sensors.add(section_key)
+            defrost_key = f"{section_key}_defrost"
+            if defrost_key not in added_sensors and section.data.defrost_flag is not None:
+                entities.append(HeatmiDefrostSensor(coordinator, entry, section_key))
+                added_sensors.add(defrost_key)
 
         if entities:
             async_add_entities(entities)
@@ -87,3 +88,44 @@ class HeatmiHeatingActiveSensor(HeatmiEntity, BinarySensorEntity):
         data = self.section.data
 
         return data.heating_active if data is not None else None
+
+
+class HeatmiDefrostSensor(HeatmiEntity, BinarySensorEntity):
+    """Defrost activity attributed to one actively heating section."""
+
+    _attr_device_class = BinarySensorDeviceClass.RUNNING
+    _attr_icon = "mdi:snowflake-melt"
+    _attr_entity_registry_enabled_default = True
+
+    def __init__(self, coordinator, entry, section_key: str):
+
+        super().__init__(coordinator, entry, f"{section_key}_defrost")
+
+        self.section_key = section_key
+
+    @property
+    def section(self):
+        """Return the corresponding Heatmi state section."""
+
+        return getattr(self.coordinator.state, self.section_key)
+
+    @property
+    def available(self) -> bool:
+        """Return whether the defrost activity is known and current."""
+
+        section = self.section
+
+        return (
+            super().available
+            and section.available
+            and section.data is not None
+            and section.data.defrost_active is not None
+        )
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the current defrost activity for this section."""
+
+        data = self.section.data
+
+        return data.defrost_active if data is not None else None

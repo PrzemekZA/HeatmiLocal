@@ -192,10 +192,10 @@ async def test_frontend_registration(monkeypatch):
     setup_shortcuts.assert_called_once_with(hass)
     setup_settings.assert_called_once_with(hass)
     configs = http.async_register_static_paths.await_args.args[0]
-    assert len(configs) == 6
+    assert len(configs) == 7
     assert {config.url_path for config in configs[1:]} == {
         f"/heatmi_local/icons/{name}.svg" for name in ("floor_heating", "radiator", "dhw", "defrost", "unknown")
-    }
+    } | {"/heatmi_local/icons/defrost.png"}
     assert all(Path(config.path).is_file() for config in configs)
     assert configs[0].url_path == "/heatmi_local/heatmi-thermostat-card.js"
     assert Path(configs[0].path).is_file()

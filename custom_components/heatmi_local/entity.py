@@ -39,6 +39,16 @@ class HeatmiEntity(Entity):
             model="Heat pump",
         )
 
+    def _defrost_entity_id(self) -> str | None:
+        """Resolve the matching defrost binary sensor by its stable registry key."""
+        hass = getattr(self, "hass", None)
+        if hass is None:
+            return None
+        registry = er.async_get(hass)
+        entity_id = registry.async_get_entity_id("binary_sensor", DOMAIN, f"{self.unique_id}_defrost")
+        entry = registry.async_get(entity_id) if entity_id is not None else None
+        return entity_id if entry is not None and entry.disabled_by is None else None
+
     @property
     def available(self) -> bool:
         """Return whether the heat pump is available."""

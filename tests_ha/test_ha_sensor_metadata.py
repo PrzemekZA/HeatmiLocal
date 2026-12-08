@@ -45,6 +45,9 @@ BINARY_SENSOR_KEYS = {
     "zone1_heating_active",
     "zone2_heating_active",
     "dhw_heating_active",
+    "zone1_defrost",
+    "zone2_defrost",
+    "dhw_defrost",
 }
 
 EMITTER_OPTIONS = {

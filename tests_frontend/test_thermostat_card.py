@@ -756,3 +756,83 @@ def test_heating_zone_has_no_difference_arc(page):
     expect(card.locator("#difference")).to_be_hidden()
     expect(card.locator("#currentMarker")).to_be_hidden()
     assert_fill_ends_at_target(card)
+
+
+@pytest.mark.parametrize("entity,kind", [
+    ("climate.zone1", "floor_heating"),
+    ("climate.zone2", "radiator"),
+    ("water_heater.dhw", "dhw"),
+])
+def test_defrost_icon_uses_matching_sensor_and_preserves_emitter(page, entity, kind):
+    page.evaluate('''() => {
+      hass.states["climate.zone2"]={entity_id:"climate.zone2",state:"heat",attributes:{...hass.states["climate.zone1"].attributes,heating_emitter_type:"radiator"}};
+      for(const [id,sensor] of [["climate.zone1","binary_sensor.custom_zone1"],["climate.zone2","binary_sensor.custom_zone2"],["water_heater.dhw","binary_sensor.custom_dhw"]]) {
+        hass.states[id].attributes.defrost_entity_id=sensor;
+        hass.states[sensor]={entity_id:sensor,state:"off",attributes:{}};
+      }
+      window.sensorFor=id=>hass.states[id].attributes.defrost_entity_id;
+    }''')
+    card = mount(page, entity)
+    icon = card.locator("#emitterIcon")
+    defrost = card.locator("#defrostIcon")
+    expect(defrost).to_be_hidden()
+    initial = icon.bounding_box()
+    dial = card.locator("#dial").bounding_box()
+    assert abs(initial["x"] + initial["width"] / 2 - dial["x"] - dial["width"] / 2) < 1
+    page.evaluate('''id => {for(const [key,state] of Object.entries(hass.states)) if(key.startsWith("binary_sensor.")) state.state=key===sensorFor(id)?"off":"on";update();}''', entity)
+    expect(defrost).to_be_hidden()
+    page.evaluate('''id => {hass.states[sensorFor(id)].state="on";update();}''', entity)
+    expect(defrost).to_be_visible()
+    expect(defrost).to_have_attribute("aria-label", "Rozmrażanie aktywne")
+    expect(defrost).to_have_css("background-image", re.compile(r"/heatmi_local/icons/defrost\.png"))
+    expect(defrost).to_have_css("mask-image", "none")
+    expect(defrost).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    expect(icon).to_be_visible()
+    expect(icon).to_have_attribute("data-kind", kind)
+    main, small = icon.bounding_box(), defrost.bounding_box()
+    assert abs(main["width"] - initial["width"]) < 1
+    assert abs(small["width"] - main["width"] / 2) < 1
+    assert abs(small["height"] - main["height"] / 2) < 1
+    assert small["x"] + small["width"] < main["x"]
+    assert abs(small["y"] + small["height"] / 2 - main["y"] - main["height"] / 2) < 1
+    for state in ("off", "unknown", "unavailable"):
+        page.evaluate('''([id,state]) => {hass.states[sensorFor(id)].state=state;update();}''', [entity, state])
+        expect(defrost).to_be_hidden()
+        assert abs(icon.bounding_box()["x"] - initial["x"]) < 1
+    page.evaluate('''id => {delete hass.states[sensorFor(id)];update();}''', entity)
+    expect(defrost).to_be_hidden()
+    page.evaluate('''id => {hass.states[id].attributes.defrost_entity_id="binary_sensor.renamed";hass.states["binary_sensor.renamed"]={entity_id:"binary_sensor.renamed",state:"on",attributes:{}};update();}''', entity)
+    expect(defrost).to_be_visible()
+    page.evaluate('''id => {hass.states[id].state="unavailable";update();}''', entity)
+    expect(defrost).to_be_hidden()
+    expect(icon).to_be_visible()
+    assert not page.evaluate("calls")
+
+
+def test_defrost_icon_hidden_without_entity_reference(page):
+    card = mount(page, "climate.zone1")
+    page.evaluate('''() => {hass.states["binary_sensor.zone1_defrost"]={entity_id:"binary_sensor.zone1_defrost",state:"on",attributes:{}};update();}''')
+    expect(card.locator("#defrostIcon")).to_be_hidden()
+
+
+def test_defrost_png_asset_decodes_with_transparency(browser):
+    from base64 import b64encode
+
+    page = browser.new_page()
+    try:
+        image = SCRIPT.parent / "icons" / "defrost.png"
+        source = "data:image/png;base64," + b64encode(image.read_bytes()).decode("ascii")
+        page.set_content("<html></html>")
+        result = page.evaluate('''async source => {
+          const img=new Image(); img.src=source; await img.decode();
+          const canvas=document.createElement("canvas"); canvas.width=img.width; canvas.height=img.height;
+          const ctx=canvas.getContext("2d"); ctx.drawImage(img,0,0);
+          return {width:img.width,height:img.height,corner:Array.from(ctx.getImageData(0,0,1,1).data),pixels:Array.from(ctx.getImageData(0,0,img.width,img.height).data)};
+        }''', source)
+        assert result["width"] == result["height"] == 256
+        assert result["corner"][3] == 0
+        pixels = result["pixels"]
+        assert any(pixels[i+3] == 255 and pixels[i+2] > pixels[i]+50 for i in range(0,len(pixels),4))
+        assert any(pixels[i+3] == 255 and min(pixels[i:i+3]) > 235 for i in range(0,len(pixels),4))
+    finally:
+        page.close()

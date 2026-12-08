@@ -41,6 +41,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             StaticPathConfig(f"/heatmi_local/icons/{name}.svg", str(path.parent / "icons" / f"{name}.svg"), False)
             for name in ("floor_heating", "radiator", "dhw", "defrost", "unknown")
         )
+        static_paths.append(StaticPathConfig("/heatmi_local/icons/defrost.png", str(path.parent / "icons" / "defrost.png"), False))
         await hass.http.async_register_static_paths(static_paths)
         add_extra_js_url(hass, url)
         await async_register_panel(
