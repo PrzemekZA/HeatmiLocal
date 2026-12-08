@@ -69,6 +69,9 @@ class HeatmiClient:
     BASIC_SYNC_TIMEOUT = 30.0
     BASIC_REPORT_TIMEOUT = 60.0
     BASIC_REPORT_CHECK_INTERVAL = 5.0
+    BASIC_RECOVERY_RESPONSE_TIMEOUT = 10.0
+    BASIC_RECOVERY_RETRY_INTERVAL = 60.0
+    BASIC_RECOVERY_RECONNECT_COOLDOWN = 300.0
     BASIC_REPORT_SECTIONS = (("zone1", 106), ("zone2", 108), ("dhw", 110))
 
     DHW_CONFIRMATION_TIMEOUT = 10.0
@@ -103,6 +106,8 @@ class HeatmiClient:
         self._lost = asyncio.Event()
         self._basic = asyncio.Event()
         self._basic_report_times: dict[str, tuple[int, float]] = {}
+        self._basic_report_received = asyncio.Event()
+        self._basic_recovery_not_before = 0.0
 
         self._error = None
         self._terminal_error: HeatmiConnectionRejectedError | None = None
@@ -460,6 +465,7 @@ class HeatmiClient:
                 for section, _ in self.BASIC_REPORT_SECTIONS:
                     if getattr(basic, section) is not None:
                         self._basic_report_times[section] = (session, now)
+                self._basic_report_received.set()
 
             if self.state.zone1.available and self.state.dhw.available:
 
@@ -551,11 +557,72 @@ class HeatmiClient:
             if self.state.set_section_error(section, "Basic DPS report timeout.", session):
                 _LOGGER.warning("Basic DPS %d report timeout; %s data unavailable.", dps, section)
 
+    def _all_basic_reports_stale(self, session: int) -> bool:
+        """Recover only when all previously reporting sections have gone silent."""
+        if self._lost.is_set() or not self.state.is_ready or self.state.session_id != session:
+            return False
+        reports = {
+            section: timestamp
+            for section, (report_session, timestamp) in self._basic_report_times.items()
+            if report_session == session
+        }
+        # Zone 2 is optional. Do not recover based on a single known section
+        # or on sections that have never provided a valid report this session.
+        if not {"zone1", "dhw"}.issubset(reports):
+            return False
+        now = time.monotonic()
+        return all(now - timestamp >= self.BASIC_REPORT_TIMEOUT for timestamp in reports.values())
+
+    async def _recover_basic_reports(self, session: int) -> None:
+        """Attempt one read-only DPS query before reconnecting a silent session."""
+        async def probe():
+            # The request may have waited behind a control or transaction.
+            if not self._all_basic_reports_stale(session) or time.monotonic() < self._basic_recovery_not_before:
+                return
+            self._basic_recovery_not_before = time.monotonic() + self.BASIC_RECOVERY_RETRY_INTERVAL
+            self._basic_report_received.clear()
+            _LOGGER.info("All basic DPS reports are stale; requesting current DPS.")
+            try:
+                await self.device.get_dps()
+                if self._all_basic_reports_stale(session):
+                    await asyncio.wait_for(self._basic_report_received.wait(), self.BASIC_RECOVERY_RESPONSE_TIMEOUT)
+            except TuyaSendLockTimeoutError:
+                # No query was sent. Let normal transport handling continue.
+                _LOGGER.debug("Basic DPS recovery postponed: send lock timeout.")
+                return
+            except (TimeoutError, OSError, TuyaConnectionError) as error:
+                _LOGGER.debug("Basic DPS recovery query failed (%s).", type(error).__name__)
+
+            # A single fresh valid report is enough to avoid reconnecting;
+            # other sections remain unavailable until their own reports return.
+            # The device may also have reported a transport/authentication error.
+            if not self._all_basic_reports_stale(session):
+                return
+            self._basic_recovery_not_before = time.monotonic() + self.BASIC_RECOVERY_RECONNECT_COOLDOWN
+            _LOGGER.warning("Basic DPS recovery failed; reconnecting Heatmi session.")
+            self._on_error(ConnectionError("Basic DPS recovery failed."))
+
+        if self._all_basic_reports_stale(session) and time.monotonic() >= self._basic_recovery_not_before:
+            # Prioritize controls and confirmations, but not routine polling.
+            # Sending and waiting are serialized with the other read operations.
+            await self.queue.execute("basic_dps_recovery", probe, Priority.EXTERNAL_CHANGE, key="basic_dps_recovery")
+
     async def _watch_basic_reports(self, session: int) -> None:
-        """Check report freshness without sending commands or occupying the queue."""
-        while not self._lost.is_set() and self.state.is_connected and self.state.session_id == session:
-            self._expire_basic_reports(session)
-            await asyncio.sleep(self.BASIC_REPORT_CHECK_INTERVAL)
+        """Expire stale sections and schedule at most one recovery per session."""
+        recovery = None
+        try:
+            while not self._lost.is_set() and self.state.is_connected and self.state.session_id == session:
+                self._expire_basic_reports(session)
+                if recovery is not None and recovery.done():
+                    await recovery
+                    recovery = None
+                if recovery is None and self._all_basic_reports_stale(session) and time.monotonic() >= self._basic_recovery_not_before:
+                    recovery = asyncio.create_task(self._recover_basic_reports(session), name="heatmi-basic-recovery")
+                await asyncio.sleep(self.BASIC_REPORT_CHECK_INTERVAL)
+        finally:
+            if recovery is not None:
+                recovery.cancel()
+                await asyncio.gather(recovery, return_exceptions=True)
 
     async def _refresh_external(self):
 
@@ -1834,6 +1901,7 @@ class HeatmiClient:
                     await self.device.connect(timeout=3)
 
                     self._basic_report_times.clear()
+                    self._basic_report_received.clear()
                     session = self.state.start_session()
 
                     await self.queue.start()
