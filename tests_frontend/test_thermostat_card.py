@@ -890,3 +890,59 @@ def test_panel_connection_status_multiple_devices_and_language(page):
     expect(panel.locator("#connectionStatus")).not_to_contain_text("Unrelated")
     panel.locator("#settings").click()
     expect(panel.locator("#connectionStatus")).to_be_hidden()
+
+
+def test_repeated_card_mount_and_unmount_releases_global_listeners(page):
+    """Detached cards must not keep receiving shortcut/visibility events."""
+    result = page.evaluate('''async () => {
+      const eventName="heatmi-temperature-shortcuts-changed", entity="water_heater.dhw";
+      const event=()=>window.dispatchEvent(new CustomEvent(eventName,{detail:entity}));
+      Object.defineProperty(document,"hidden",{configurable:true,value:false});
+      const visibility=()=>document.dispatchEvent(new Event("visibilitychange"));
+      const listeners=[new Set(),new Set()];
+      const track=(target,type,set)=>{
+        const add=target.addEventListener,remove=target.removeEventListener;
+        target.addEventListener=function(name,fn,...args){if(name===type)set.add(fn);return add.call(this,name,fn,...args);};
+        target.removeEventListener=function(name,fn,...args){if(name===type)set.delete(fn);return remove.call(this,name,fn,...args);};
+        return ()=>{target.addEventListener=add;target.removeEventListener=remove;};
+      };
+      const restore=[track(window,eventName,listeners[0]),track(document,"visibilitychange",listeners[1])];
+      const flush=async()=>{await Promise.resolve();await Promise.resolve();};
+      const bad=[];
+      try {
+        for(let i=0;i<50;i++) {
+          const card=mountCard(entity);await flush();
+          for(let j=0;j<2;j++) {
+            if(listeners.some(s=>s.size!==1))bad.push([i,j,"attached",listeners.map(s=>s.size)]);
+            let before=wsCalls.length;
+            event();await flush();visibility();await flush();
+            if(wsCalls.length-before!==2)bad.push([i,j,"attached refresh",wsCalls.length-before]);
+            card.remove();await flush();
+            before=wsCalls.length;
+            event();visibility();await flush();
+            if(listeners.some(s=>s.size!==0)||wsCalls.length!==before)bad.push([i,j,"detached",listeners.map(s=>s.size),wsCalls.length-before]);
+            if(j===0)document.body.append(card);
+          }
+        }
+        return {bad,active:listeners.map(s=>s.size),cards:document.querySelectorAll("heatmi-thermostat-card").length};
+      } finally {restore.forEach(fn=>fn());delete document.hidden;}
+    }''')
+    assert result == {"bad": [], "active": [0, 0], "cards": 0}
+    assert not page.evaluate("calls")
+
+
+def test_detached_card_pending_confirmation_finishes_without_replay(page):
+    """An already submitted service is not repeated when a dashboard is reopened."""
+    page.clock.install()
+    card = mount(page, "water_heater.dhw")
+    page.evaluate("window.holdCommand=true")
+    card.locator("#plus").click()
+    page.evaluate('''() => {window.detachedCard=document.querySelector("heatmi-thermostat-card");detachedCard.remove();finishCommand();}''')
+    page.clock.fast_forward(16_000)
+    assert page.evaluate("detachedCard._pending === null")
+    assert len(page.evaluate("calls")) == 1
+    page.evaluate('''() => {document.body.append(detachedCard);update();delete window.detachedCard;}''')
+    expect(card.locator("#plus")).to_be_enabled()
+    expect(card.locator("#current")).to_have_text("Temperatura zadana: 51 °C")
+    expect(card.locator("#status")).to_contain_text("Brak potwierdzenia")
+    assert len(page.evaluate("calls")) == 1
