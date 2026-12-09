@@ -2,12 +2,16 @@
 
 import asyncio
 import struct
+import json
+from types import SimpleNamespace
 
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import pytest_asyncio
 
+from custom_components.heatmi_local.heatmi import device as device_module
+from custom_components.heatmi_local.heatmi.crypto import TuyaCrypto
 from custom_components.heatmi_local.heatmi.device import TuyaDevice33
 from custom_components.heatmi_local.heatmi.packet import (
     TuyaPacket33,
@@ -356,3 +360,32 @@ async def test_heartbeat_response_is_not_forwarded(connection):
     assert device.is_communication_running
 
     writer.close.assert_not_called()
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("encrypted", [False, True])
+async def test_excessively_nested_json_is_discarded_without_disconnect(connection, encrypted, caplog, monkeypatch):
+    device, reader, writer, errors, responses, error_received, response_received = connection
+    data = b'{"dps":[[0]]}'
+    malformed = data.decode("utf-8")
+
+    # Recursion limits of the C JSON parser differ by Python version and OS.
+    # Inject exactly that parser failure without relying on a platform stack limit.
+    def loads(value):
+        if value == malformed:
+            raise RecursionError("JSON decoder nesting limit")
+        return json.loads(value)
+
+    monkeypatch.setattr(device_module, "json", SimpleNamespace(loads=loads))
+    if encrypted:
+        data = TuyaCrypto.encrypt_ecb(b"0123456789abcdef", data)
+    invalid = TuyaPacket33.build(1, 0x08, bytes(4) + data)
+    reader.feed_data(invalid + create_response(sequence=2, value="valid"))
+    await device.start_communication()
+    await asyncio.wait_for(response_received.wait(), 2)
+    assert responses == [{"dps": {"110": "valid"}}]
+    assert not errors
+    assert not error_received.is_set()
+    assert device.is_connected and device.is_communication_running
+    writer.close.assert_not_called()
+    assert "Invalid Tuya response (TuyaResponseError)" in caplog.text
+    assert "0123456789abcdef" not in caplog.text

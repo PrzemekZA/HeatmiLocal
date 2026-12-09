@@ -946,3 +946,38 @@ def test_detached_card_pending_confirmation_finishes_without_replay(page):
     expect(card.locator("#current")).to_have_text("Temperatura zadana: 51 °C")
     expect(card.locator("#status")).to_contain_text("Brak potwierdzenia")
     assert len(page.evaluate("calls")) == 1
+
+
+def test_thermostat_device_labels_are_rendered_as_text(page):
+    label = '<span data-heatmi-security-probe="true">Nazwa & krzywa</span>'
+    page.evaluate('''label => {
+      Object.assign(hass.states["climate.zone1"].attributes, {
+        friendly_name:label,preset_modes:[label],preset_mode:label,heating_curve:label
+      });
+    }''', label)
+    card = mount(page, "climate.zone1")
+    expect(card.locator("#title")).to_have_text(label)
+    expect(card.locator("#curve")).to_have_value(label)
+    expect(card.locator("#curve option").last).to_have_text(label)
+    expect(card.locator("[data-heatmi-security-probe]")).to_have_count(0)
+    assert page.evaluate("calls") == []
+
+
+def test_settings_dictionary_labels_are_rendered_as_text(page):
+    editor = mount_settings(page)
+    label = '<span data-heatmi-security-probe="true">Nazwa & parametr</span>'
+    page.evaluate('''label => {
+      const panel=document.querySelector("heatmi-thermostat-panel");
+      const editor=panel.shadowRoot.querySelector("heatmi-settings-panel");
+      const data=structuredClone(settingsData);
+      data.groups[2].title=label;
+      data.groups[2].rows[0].original=label;
+      data.groups[2].rows[0].custom=label;
+      editor._accept(data);
+    }''', label)
+    editor.locator("#search").fill("411")
+    expect(editor.locator("summary")).to_have_text(f"01 – {label} (1)")
+    expect(editor.locator("td").nth(1)).to_have_text(label)
+    expect(editor.locator("#groups input")).to_have_value(label)
+    expect(editor.locator("[data-heatmi-security-probe]")).to_have_count(0)
+    assert page.evaluate("calls") == []

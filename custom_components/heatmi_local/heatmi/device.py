@@ -381,7 +381,7 @@ class TuyaDevice33:
 
             response = json.loads(data.decode("utf-8"))
 
-        except (ValueError, UnicodeError) as error:
+        except (ValueError, UnicodeError, RecursionError) as error:
             raise TuyaResponseError("Unable to decode Tuya response.") from error
 
         if not isinstance(response, dict):
