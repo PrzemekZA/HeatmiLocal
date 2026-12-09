@@ -64,7 +64,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up a Heatmi configuration entry."""
 
-    from homeassistant.const import CONF_HOST, CONF_PORT
+    from homeassistant.const import CONF_HOST, CONF_PORT, EVENT_HOMEASSISTANT_STOP
     from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady
 
     from .const import (
@@ -163,6 +163,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
         async_update_dictionary_issue(hass, entry)
 
+        async def async_stop_runtime(_event):
+            """Stop owned TCP and scheduler tasks before Home Assistant exits."""
+            await coordinator.async_stop()
+
+        # HA shutdown does not necessarily unload config entries. Keep the
+        # listener entry-scoped so a reload cannot retain the previous runtime.
+        entry.async_on_unload(hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, async_stop_runtime))
+
     except BaseException:
 
         try:
@@ -200,6 +208,17 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     _LOGGER.debug("Heatmi runtime and platforms stopped")
 
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Clear the persistent dictionary repair when the entry is deleted."""
+    from homeassistant.helpers import issue_registry
+
+    from .const import DOMAIN
+
+    # Keep both dictionary files for reuse by the same physical device.
+    # Unlike a reload, permanent removal must not leave an orphan repair.
+    issue_registry.async_delete_issue(hass, DOMAIN, f"dictionary_overrides_{entry.entry_id}")
 
 
 async def async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:

@@ -40,7 +40,7 @@ class HeatmiThermostatCard extends HTMLElement {
     this.attachShadow({ mode: "open" });
     // All dynamic data is assigned with textContent/value, never HTML.
     this.shadowRoot.innerHTML = `<style>
-      :host { display:block; } ha-card { padding:20px; box-sizing:border-box; }
+      :host { display:block; min-width:0; } ha-card { display:block; padding:20px; box-sizing:border-box; overflow-wrap:anywhere; container-type:inline-size; }
       h2 { font-size:1.2rem; margin:0 0 16px; font-weight:500; }
       .dial { position:relative; margin:0 auto 2px; width:100%; max-width:360px; aspect-ratio:360/320; text-align:center; }
       .dial svg { display:block; width:100%; height:100%; overflow:visible; }
@@ -59,13 +59,13 @@ class HeatmiThermostatCard extends HTMLElement {
       .dial[data-dragging="true"] .hit,.dial[data-dragging="true"] .target-marker { cursor:grabbing; }
       #scale:focus-visible { outline:2px solid var(--primary-color,#4297d3); outline-offset:3px; border-radius:12px; }
       .dial-center { position:absolute; inset:29% 15% auto; display:flex; flex-direction:column; align-items:center; pointer-events:none; }
-      .shortcuts { border-top:1px solid var(--divider-color); padding-top:12px; margin-top:14px; } .shortcut-head { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+      .shortcuts { border-top:1px solid var(--divider-color); padding-top:12px; margin-top:14px; } .shortcut-head { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; }
       .shortcut-buttons { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; } .shortcut-buttons button { flex:0 1 auto; }
       .shortcut-edit { padding:10px 0; } .shortcut-item { display:flex; align-items:center; gap:5px; margin:6px 0; } .shortcut-item span { flex:1; } .shortcut-item button { min-width:36px; padding:4px; }
       .shortcut-add { display:flex; align-items:end; gap:8px; margin:10px 0; } .shortcut-add label { flex:1; min-width:0; } .shortcut-add input { display:block; box-sizing:border-box; width:100%; min-height:40px; font:inherit; border:1px solid var(--divider-color); border-radius:8px; background:var(--card-background-color); color:var(--primary-text-color); padding:7px; }
-      .shortcut-status { color:var(--error-color,#b00020); font-size:.85rem; } .shortcut-actions { display:flex; justify-content:flex-end; gap:8px; }
+      .shortcut-status { color:var(--error-color,#b00020); font-size:.85rem; } .shortcut-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
       .label,.hint { font-size:.85rem; color:var(--secondary-text-color); }
-      .value { font-size:2.5rem; font-weight:500; line-height:1.3; }
+      .value { font-size:2.5rem; font-size:clamp(1.35rem,12cqi,2.5rem); font-weight:500; line-height:1.3; }
       .emitter-icons { position:absolute; top:64%; left:0; width:100%; display:flex; align-items:center; justify-content:center; gap:2%; pointer-events:none; }
       .emitter-icon,.defrost-icon { aspect-ratio:1; pointer-events:auto; }
       .emitter-icon { mask-repeat:no-repeat; mask-size:contain; mask-position:center; -webkit-mask-repeat:no-repeat; -webkit-mask-size:contain; -webkit-mask-position:center; }
@@ -77,7 +77,7 @@ class HeatmiThermostatCard extends HTMLElement {
       .emitter-icon[data-kind="radiator"] { mask-image:url('/heatmi_local/icons/radiator.svg'); -webkit-mask-image:url('/heatmi_local/icons/radiator.svg'); }
       .emitter-icon[data-kind="dhw"] { mask-image:url('/heatmi_local/icons/dhw.svg'); -webkit-mask-image:url('/heatmi_local/icons/dhw.svg'); }
       .emitter-icon[data-kind="unknown"] { mask-image:url('/heatmi_local/icons/unknown.svg'); -webkit-mask-image:url('/heatmi_local/icons/unknown.svg'); }
-      .controls { display:flex; align-items:center; justify-content:center; gap:12px; margin:8px 0 14px; }
+      .controls { display:flex; align-items:center; justify-content:center; gap:12px; margin:8px 0 14px; } .controls .hint { min-width:0; text-align:center; }
       button, select { font:inherit; color:var(--primary-text-color); background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:8px; min-height:40px; padding:7px 12px; }
       button { min-width:44px; cursor:pointer; } button:disabled, select:disabled { opacity:.45; cursor:default; }
       button[aria-pressed="true"] { border-color:var(--primary-color); color:var(--primary-color); font-weight:600; }
@@ -165,7 +165,7 @@ class HeatmiThermostatCard extends HTMLElement {
       this._get("current").textContent = `${t.target}: ${temperature(displayNative(this._drag ? this._drag.value : target, this._hass), this._hass)}`;
     }
     this._renderEmitter(climate, available, valid, enabled, active, a, t);
-    this._get("lock").textContent = this._drag ? t.preview : this._pending?.target != null && !this._pending.invalid ? t.pending : !bounds && manual ? t.rangeUnknown : writable ? t.manual : manual ? t.manual : t.locked;
+    this._get("lock").textContent = !available ? t.unavailable : this._drag ? t.preview : this._pending?.target != null && !this._pending.invalid ? t.pending : !bounds && manual ? t.rangeUnknown : writable ? t.manual : manual ? t.manual : t.locked;
     for (const [id, delta, label] of [["minus", -1, t.decrease], ["plus", 1, t.increase]]) {
       const button = this._get(id), next = a.target_water_temperature + delta;
       button.setAttribute("aria-label", label);
@@ -186,7 +186,7 @@ class HeatmiThermostatCard extends HTMLElement {
     }
     select.value = modes.includes(a.preset_mode) ? a.preset_mode : "";
     select.disabled = !available || Boolean(this._pending) || !modes.length;
-    this._get("reported").textContent = a.heating_curve && a.heating_curve !== a.preset_mode ? `${t.reported}: ${a.heating_curve}` : "";
+    this._get("reported").textContent = available && a.heating_curve && a.heating_curve !== a.preset_mode ? `${t.reported}: ${a.heating_curve}` : "";
     const status = this._get("status");
     status.classList.toggle("error", Boolean(this._error));
     status.textContent = this._pending ? t.pending : this._error === "confirmation" ? t.confirmationTimeout : this._error ? t.error : "";
@@ -208,7 +208,7 @@ class HeatmiThermostatCard extends HTMLElement {
     // Use the actual matching binary sensor, not the thermostat's name or a raw flag.
     const defrost = this._get("defrostIcon");
     const defrostEntity = typeof a.defrost_entity_id === "string" && a.defrost_entity_id.startsWith("binary_sensor.") ? this._hass.states[a.defrost_entity_id] : null;
-    defrost.hidden = !available || defrostEntity?.state !== "on";
+    defrost.hidden = !available || !enabled || !active || defrostEntity?.state !== "on";
     defrost.title = t.defrost;
     defrost.setAttribute("aria-label", defrost.title);
   }
@@ -436,7 +436,7 @@ class HeatmiThermostatCard extends HTMLElement {
 class HeatmiThermostatPanel extends HTMLElement {
   constructor() {
     super(); this.attachShadow({ mode: "open" });
-    this.shadowRoot.innerHTML = `<style>:host{display:block;color:var(--primary-text-color)}header{display:flex;align-items:center;gap:12px;padding:12px 20px;background:var(--app-header-background-color,var(--primary-color));color:var(--app-header-text-color,#fff)}h1{font-size:20px;font-weight:500;margin:0}.grid{padding:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;max-width:1150px;margin:auto}.empty{padding:24px;text-align:center;color:var(--secondary-text-color)}.connection-status{max-width:1150px;margin:16px auto 0;padding:0 16px;box-sizing:border-box}.connection-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;background:var(--ha-card-background,var(--card-background-color));border:1px solid var(--divider-color);border-radius:var(--ha-card-border-radius,12px);margin-bottom:6px}.connection-dot{width:10px;height:10px;flex:0 0 10px;border-radius:50%;background:var(--secondary-text-color)}.connection-row[data-state="connected"] .connection-dot{background:var(--success-color,#22a06b)}.connection-row[data-state="connecting"] .connection-dot,.connection-row[data-state="synchronizing"] .connection-dot,.connection-row[data-state="reconnecting"] .connection-dot{background:var(--warning-color,#e99c28)}.connection-row[data-state="disconnected"] .connection-dot,.connection-row[data-state="authentication_failed"] .connection-dot,.connection-row[data-state="unsupported_device"] .connection-dot{background:var(--error-color,#d32f2f)}.connection-stale{color:var(--warning-color,#e99c28);font-size:.9em;flex-basis:100%}.connection-value{font-weight:500}[hidden]{display:none!important}</style><header><ha-menu-button></ha-menu-button><h1>Heatmi Local</h1><button id="settings" hidden style="margin-left:auto;font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:6px;padding:8px;cursor:pointer"></button></header><div id="connectionStatus" class="connection-status" role="status" aria-live="polite"></div><div class="grid"></div><div class="empty"></div><div id="settingsHost" hidden></div>`;
+    this.shadowRoot.innerHTML = `<style>:host{display:block;color:var(--primary-text-color)}header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 20px;background:var(--app-header-background-color,var(--primary-color));color:var(--app-header-text-color,#fff)}h1{font-size:20px;font-weight:500;margin:0}.grid{padding:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;max-width:1150px;margin:auto}.empty{padding:24px;text-align:center;color:var(--secondary-text-color)}.connection-status{max-width:1150px;margin:16px auto 0;padding:0 16px;box-sizing:content-box}.connection-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;background:var(--ha-card-background,var(--card-background-color));border:1px solid var(--divider-color);border-radius:var(--ha-card-border-radius,12px);margin-bottom:6px;overflow-wrap:anywhere}.connection-row span{min-width:0;max-width:100%}.connection-dot{width:10px;height:10px;flex:0 0 10px;border-radius:50%;background:var(--secondary-text-color)}.connection-row[data-state="connected"] .connection-dot{background:var(--success-color,#22a06b)}.connection-row[data-state="connecting"] .connection-dot,.connection-row[data-state="synchronizing"] .connection-dot,.connection-row[data-state="reconnecting"] .connection-dot{background:var(--warning-color,#e99c28)}.connection-row[data-state="disconnected"] .connection-dot,.connection-row[data-state="authentication_failed"] .connection-dot,.connection-row[data-state="unsupported_device"] .connection-dot{background:var(--error-color,#d32f2f)}.connection-stale{color:var(--warning-color,#e99c28);font-size:.9em;flex-basis:100%}.connection-value{font-weight:500}[hidden]{display:none!important}</style><header><ha-menu-button></ha-menu-button><h1>Heatmi Local</h1><button id="settings" hidden style="margin-left:auto;font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:6px;padding:8px;cursor:pointer"></button></header><div id="connectionStatus" class="connection-status" role="status" aria-live="polite"></div><div class="grid"></div><div class="empty"></div><div id="settingsHost" hidden></div>`;
     this._cards = new Map();
     this._connectionSnapshot = null;
     this._settingsOpen = false;
@@ -485,13 +485,13 @@ class HeatmiThermostatPanel extends HTMLElement {
     for (const [id, card] of this._cards) {
       if (!ids.has(id)) { card.remove(); this._cards.delete(id); }
     }
-    for (const state of states) {
+    for (const [index, state] of states.entries()) {
       let card = this._cards.get(state.entity_id);
       if (!card) {
         card = document.createElement("heatmi-thermostat-card");
         card.setConfig({entity:state.entity_id});
         this._cards.set(state.entity_id,card);
-        grid.append(card);
+        grid.insertBefore(card, grid.children[index] || null);
       }
       card.hass = this._hass;
     }

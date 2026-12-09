@@ -768,6 +768,7 @@ def test_defrost_icon_uses_matching_sensor_and_preserves_emitter(page, entity, k
       hass.states["climate.zone2"]={entity_id:"climate.zone2",state:"heat",attributes:{...hass.states["climate.zone1"].attributes,heating_emitter_type:"radiator"}};
       for(const [id,sensor] of [["climate.zone1","binary_sensor.custom_zone1"],["climate.zone2","binary_sensor.custom_zone2"],["water_heater.dhw","binary_sensor.custom_dhw"]]) {
         hass.states[id].attributes.defrost_entity_id=sensor;
+        hass.states[id].attributes.heating_active=true;
         hass.states[sensor]={entity_id:sensor,state:"off",attributes:{}};
       }
       window.sensorFor=id=>hass.states[id].attributes.defrost_entity_id;
@@ -981,3 +982,99 @@ def test_settings_dictionary_labels_are_rendered_as_text(page):
     expect(editor.locator("#groups input")).to_have_value(label)
     expect(editor.locator("[data-heatmi-security-probe]")).to_have_count(0)
     assert page.evaluate("calls") == []
+
+
+@pytest.mark.parametrize("width", [1440, 1024, 768, 390, 320])
+def test_panel_status_aligns_with_thermostats_on_responsive_screens(page, width):
+    page.set_viewport_size({"width": width, "height": 900})
+    page.evaluate('''() => {
+      document.body.style.margin="0";
+      customElements.define("ha-card",class extends HTMLElement {connectedCallback(){this.style.display="block";}});
+      hass.user={is_admin:true};
+      hass.states["climate.zone2"]={entity_id:"climate.zone2",state:"heat",attributes:{...hass.states["climate.zone1"].attributes,friendly_name:"Strefa 2"}};
+      hass.states["sensor.status1"]={entity_id:"sensor.status1",state:"connected",attributes:{heatmi_connection_status:true,friendly_name:"Pompa1_"+"bardzodluganazwa".repeat(10)}};
+      hass.states["sensor.status2"]={entity_id:"sensor.status2",state:"authentication_failed",attributes:{heatmi_connection_status:true,friendly_name:"Pompa 2"}};
+      hass.states["climate.zone1"].attributes.friendly_name="Strefa_"+"bardzodluganazwa".repeat(10);
+      const p=document.createElement("heatmi-thermostat-panel");p.hass=hass;document.body.append(p);
+    }''')
+    panel = page.locator("heatmi-thermostat-panel")
+    cards = panel.locator("heatmi-thermostat-card")
+    expect(cards).to_have_count(3)
+    row = panel.locator(".connection-row").first.bounding_box()
+    boxes = [card.bounding_box() for card in cards.all()]
+    assert abs(row["x"] - min(box["x"] for box in boxes)) < 1
+    assert abs(row["x"] + row["width"] - max(box["x"] + box["width"] for box in boxes)) < 1
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    for card in cards.all():
+        assert card.locator("ha-card").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        expect(card.locator("#toggleEnabled")).to_be_enabled()
+    for status in panel.locator(".connection-row").all():
+        assert status.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    if width <= 390:
+        assert boxes[0]["y"] < boxes[1]["y"] < boxes[2]["y"]
+
+
+def test_late_zone_is_inserted_in_sorted_order_without_remount(page):
+    page.evaluate('''() => {
+      const p=document.createElement("heatmi-thermostat-panel");p.hass=hass;document.body.append(p);
+      window.originalCards=[...p.shadowRoot.querySelectorAll("heatmi-thermostat-card")];
+      window.remounts=0;
+      const remove=window.removeEventListener;
+      window.removeEventListener=function(type,...args){if(type==="heatmi-temperature-shortcuts-changed")remounts++;return remove.call(this,type,...args);};
+      hass.states["climate.zone2"]={entity_id:"climate.zone2",state:"heat",attributes:{...hass.states["climate.zone1"].attributes}};
+      update();
+    }''')
+    panel = page.locator("heatmi-thermostat-panel")
+    assert panel.locator("heatmi-thermostat-card").evaluate_all("cards => cards.map(c=>c._config.entity)") == ["climate.zone1", "climate.zone2", "water_heater.dhw"]
+    assert panel.locator("heatmi-thermostat-card").evaluate_all("cards => cards[0]===originalCards[0] && cards[2]===originalCards[1]")
+    assert page.evaluate("remounts") == 0
+
+
+@pytest.mark.parametrize("state", ["unknown", "unavailable"])
+def test_stale_curve_and_mode_are_not_displayed_when_unavailable(page, state):
+    page.evaluate('''() => {hass.states["climate.zone1"].attributes.heating_curve="Old curve";}''')
+    card = mount(page, "climate.zone1")
+    expect(card.locator("#reported")).to_contain_text("Old curve")
+    page.evaluate('''state => {hass.states["climate.zone1"].state=state;update();}''', state)
+    expect(card.locator("#reported")).to_be_empty()
+    expect(card.locator("#lock")).to_have_text("Niedostępne")
+    expect(card.locator("#target")).to_have_text("—")
+    for key in ("fill", "targetMarker", "currentMarker", "defrostIcon"):
+        expect(card.locator(f"#{key}")).to_be_hidden()
+    for key in ("minus", "plus", "curve", "toggleEnabled"):
+        expect(card.locator(f"#{key}")).to_be_disabled()
+    page.evaluate('''() => {hass.states["climate.zone1"].state="heat";update();}''')
+    expect(card.locator("#reported")).to_contain_text("Old curve")
+    assert not page.evaluate("calls")
+
+
+@pytest.mark.parametrize("entity,on_state", [("climate.zone1", "heat"), ("water_heater.dhw", "on")])
+def test_defrost_icon_ignores_late_binary_sensor_when_section_not_heating(page, entity, on_state):
+    page.evaluate('''id => {
+      Object.assign(hass.states[id].attributes,{defrost_entity_id:"binary_sensor.defrost",heating_active:true});
+      hass.states["binary_sensor.defrost"]={entity_id:"binary_sensor.defrost",state:"on",attributes:{}};
+    }''', entity)
+    card = mount(page, entity)
+    expect(card.locator("#defrostIcon")).to_be_visible()
+    page.evaluate('''id => {hass.states[id].state="off";update();}''', entity)
+    expect(card.locator("#defrostIcon")).to_be_hidden()
+    page.evaluate('''([id,state]) => {hass.states[id].state=state;hass.states[id].attributes.heating_active=false;update();}''', [entity, on_state])
+    expect(card.locator("#defrostIcon")).to_be_hidden()
+    page.evaluate('''id => {hass.states[id].attributes.heating_active=true;update();}''', entity)
+    expect(card.locator("#defrostIcon")).to_be_visible()
+    assert not page.evaluate("calls")
+
+
+@pytest.mark.parametrize("width", [390, 320])
+def test_settings_dictionary_scrolls_locally_on_phone(page, width):
+    page.set_viewport_size({"width": width, "height": 844})
+    page.evaluate('document.body.style.margin="0"')
+    editor = mount_settings(page)
+    editor.locator("#search").fill("411")
+    expect(editor.locator("input[aria-label='411 Tryb sterowania']")).to_be_visible()
+    assert editor.locator(".scroll").evaluate("el => el.scrollWidth > el.clientWidth")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    editor.locator("input[aria-label='411 Tryb sterowania']").fill("Nazwa użytkownika")
+    editor.locator("#save").click()
+    expect(editor.locator("#status")).to_contain_text("Zapisano")
+    assert not page.evaluate("calls")

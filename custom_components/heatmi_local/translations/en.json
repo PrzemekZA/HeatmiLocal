@@ -19,6 +19,20 @@
           "local_key": "16-byte Tuya local encryption key.",
           "port": "Local Tuya TCP port, normally 6668."
         }
+      },
+      "reconfigure": {
+        "title": "Change connection details",
+        "description": "The integration will briefly stop while the connection is tested. The Device ID and entity configuration will remain unchanged.",
+        "data": {
+          "host": "IP address",
+          "port": "TCP port",
+          "local_key": "Local Key"
+        },
+        "data_description": {
+          "host": "Local IP address of the heat pump.",
+          "port": "Local Tuya TCP port, normally 6668.",
+          "local_key": "Leave empty to retain the current key. A new key must contain 16 bytes."
+        }
       }
     },
     "error": {
@@ -30,10 +44,18 @@
       "invalid_response": "The device did not return valid Heatmi data. Check the Local Key and device configuration.",
       "unknown": "An unexpected error occurred.",
       "authentication_failed": "The device responded with a different identity. Check the IP address, Device ID and Local Key.",
-      "unsupported_device": "The device returned an incompatible Heatmi data format."
+      "unsupported_device": "The device returned an incompatible Heatmi data format.",
+      "invalid_port": "Enter a port between 1 and 65535.",
+      "reconfigure_unavailable": "The entry cannot be reconfigured now. Check its state and try again.",
+      "reconfigure_changed": "The configuration changed during this operation. Reopen the form.",
+      "reconfigure_unload_failed": "Unable to stop the integration. Connection details were not changed.",
+      "reconfigure_reload_failed": "Unable to start the integration with the new details. The previous configuration was restored.",
+      "reconfigure_restore_failed": "Unable to restart the integration after the change. Check the entry state and reload it.",
+      "reconfigure_endpoint_in_use": "This IP address and port are already assigned to another Heatmi device."
     },
     "abort": {
-      "already_configured": "This device is already configured."
+      "already_configured": "This device is already configured.",
+      "reconfigure_successful": "Connection details saved."
     }
   },
   "entity": {
