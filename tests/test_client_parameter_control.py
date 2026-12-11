@@ -996,8 +996,8 @@ async def test_no_automatic_rollback():
 
         assert client.device.set_dps.await_count == 3
 
-        for call in client.device.set_dps.await_args_list:
-            data = base64.b64decode(call.args[1])
+        for dps_call in client.device.set_dps.await_args_list:
+            data = base64.b64decode(dps_call.args[1])
             assert int.from_bytes(data[9:11], "big") == 5
 
         assert client.state.get_parameter.return_value.raw_value == 6

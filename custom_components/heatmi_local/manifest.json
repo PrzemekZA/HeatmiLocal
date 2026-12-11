@@ -12,6 +12,10 @@
   "requirements": [],
   "version": "0.1.0",
   "after_dependencies": [
-    "frontend"
+    "frontend",
+    "http"
+  ],
+  "categories": [
+    "climate.heat_pumps_air_conditioning"
   ]
 }

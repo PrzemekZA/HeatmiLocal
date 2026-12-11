@@ -7,6 +7,18 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .const import DOMAIN
+
+# The protocol library is also tested without Home Assistant installed.
+try:
+    from homeassistant.helpers import config_validation as cv
+except ModuleNotFoundError as err:
+    if err.name != "homeassistant":
+        raise
+    cv = None
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN) if cv is not None else None
+
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
