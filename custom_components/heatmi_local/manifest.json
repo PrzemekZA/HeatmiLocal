@@ -1,6 +1,13 @@
 {
   "domain": "heatmi_local",
   "name": "Heatmi Local",
+  "after_dependencies": [
+    "frontend",
+    "http"
+  ],
+  "categories": [
+    "climate.heat_pumps_air_conditioning"
+  ],
   "codeowners": [
     "@PrzemekZA"
   ],
@@ -10,12 +17,5 @@
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/PrzemekZA/HeatmiLocal/issues",
   "requirements": [],
-  "version": "0.1.0",
-  "after_dependencies": [
-    "frontend",
-    "http"
-  ],
-  "categories": [
-    "climate.heat_pumps_air_conditioning"
-  ]
+  "version": "0.1.0"
 }
