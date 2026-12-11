@@ -49,7 +49,7 @@ Integracja została opracowana dla pomp ciepła Heatmi. Dostępność poszczegó
 
 ### Marketplace (Home Assistant 2026.11 i nowsze)
 
-Po udostępnieniu pierwszego publicznego wydania:
+Aby zainstalować Heatmi Local:
 
 1. Przejdź do **Ustawienia → Marketplace** i wybierz opcję dodania repozytorium z linku (**Add from link**).
 2. Połącz konto GitHub, jeśli pojawi się taki monit, i wprowadź poniższy adres repozytorium.
@@ -64,7 +64,7 @@ Adres repozytorium:
 
 https://github.com/PrzemekZA/HeatmiLocal
 
-Heatmi Local nie znajduje się jeszcze w domyślnym katalogu. Po pierwszym publicznym wydaniu należy skorzystać z instalacji jako repozytorium niestandardowe.
+Heatmi Local nie znajduje się jeszcze w domyślnym katalogu. Skorzystaj z opisanej powyżej instalacji jako repozytorium niestandardowe.
 
 Więcej informacji: [dokumentacja Marketplace](https://www.home-assistant.io/integrations/marketplace/) lub [dokumentacja HACS](https://hacs.xyz/).
 

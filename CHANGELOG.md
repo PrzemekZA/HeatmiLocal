@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.1.1] - Initial public release (planned)
+## [0.1.1] - Initial public release
 
 The first public release of the Heatmi Local integration for Home Assistant.
 
@@ -21,7 +21,7 @@ The first public release of the Heatmi Local integration for Home Assistant.
 - Extended diagnostics.
 - English and Polish language support.
 - Light and dark theme support.
-- Installation and updates through HACS / Marketplace (pending validation).
+- Installation and updates through HACS / Marketplace.
 
 ### Requirements
 

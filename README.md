@@ -49,7 +49,7 @@ The integration was developed for Heatmi heat pumps. Available features and para
 
 ### Marketplace (Home Assistant 2026.11 and later)
 
-Once the first public release is available:
+To install Heatmi Local:
 
 1. Go to **Settings → Marketplace** and select **Add from link**.
 2. Connect your GitHub account if prompted and enter the repository URL below.
@@ -64,7 +64,7 @@ Repository URL:
 
 https://github.com/PrzemekZA/HeatmiLocal
 
-Heatmi Local is not yet listed in the default catalog. Use the custom repository installation method after the first public release.
+Heatmi Local is not yet listed in the default catalog. Use the custom repository installation method described above.
 
 See the [Marketplace documentation](https://www.home-assistant.io/integrations/marketplace/) or the [HACS documentation](https://hacs.xyz/).
 
