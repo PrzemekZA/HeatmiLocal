@@ -1,0 +1,37 @@
+name: Heatmi Local Repository Validation
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  hacs:
+    name: HACS / Marketplace validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Validate repository
+        uses: hacs/action@main
+        with:
+          category: integration
+          comment: "false"
+
+  hassfest:
+    name: Home Assistant hassfest validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Validate integration
+        uses: home-assistant/actions/hassfest@master
