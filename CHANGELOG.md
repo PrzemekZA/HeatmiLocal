@@ -1,4 +1,13 @@
 # Changelog
+## [0.1.2] - 2026-12-18
+
+### Security
+
+- Mask the Tuya local key during initial integration setup using a password selector.
+
+### Tests
+
+- Added regression tests for password selectors in initial setup and reconfiguration forms.
 
 ## [0.1.1] - Initial public release
 

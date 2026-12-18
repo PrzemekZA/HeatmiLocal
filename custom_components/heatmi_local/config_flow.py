@@ -152,7 +152,7 @@ def configuration_schema(defaults: dict | None = None) -> vol.Schema:
             vol.Required(
                 CONF_LOCAL_KEY,
                 default=defaults.get(CONF_LOCAL_KEY, ""),
-            ): str,
+            ): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
 
             vol.Required(
                 CONF_PORT,
